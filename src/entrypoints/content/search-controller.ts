@@ -153,22 +153,29 @@ async function runSearch(isAutomatic = false): Promise<void> {
 
   mountHighlightContainer(highlightContainer);
 
+  const keyword = currentKeyword;
+  if (!keyword.trim()) {
+    highlight.clearAllHighlights(highlightContainer, () => {
+      matches = [];
+      currentIndex = -1;
+    });
+    return;
+  }
+
   const oldCurrentRange =
     currentIndex >= 0 && currentIndex < matches.length
       ? matches[currentIndex]
       : null;
   const oldCurrentIndex = currentIndex;
 
-  highlight.clearAllHighlights(highlightContainer, () => {
-    matches = [];
-    currentIndex = -1;
-  });
-
-  const keyword = currentKeyword;
-  if (!keyword.trim()) return;
-
+  // Keep existing highlights on screen while the new search runs; results
+  // replace them atomically below, avoiding a flicker on every keystroke.
   const generation = ++searchGeneration;
-  const newMatches = await performSearch(keyword, options);
+  const newMatches = await performSearch(
+    keyword,
+    options,
+    () => generation !== searchGeneration,
+  );
 
   if (generation !== searchGeneration) return;
 
@@ -201,6 +208,10 @@ async function runSearch(isAutomatic = false): Promise<void> {
     }
     startDomObserver();
   } else {
+    highlight.clearAllHighlights(highlightContainer, () => {
+      matches = [];
+      currentIndex = -1;
+    });
     stopDomObserver();
   }
 }

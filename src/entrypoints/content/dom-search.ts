@@ -1,13 +1,20 @@
 /**
  * @fileoverview A pure service module for performing DOM searches.
  *
- * This module implements a "normalization" strategy for searching. Both the
- * user's keyword and the page's text nodes are converted to a standard form
- * (Simplified Chinese) in memory before comparison. This allows for accurate
- * variant-aware searching.
+ * Strategy: text nodes are grouped into "block runs" — consecutive text
+ * nodes separated only by inline elements (`<b>`, `<span>`, ...). Each run's
+ * text is concatenated so matches can span inline element boundaries
+ * (e.g. searching 繁體 finds `<b>繁</b>體`), like the browser's native find.
  *
- * It correctly handles mapping match locations from the normalized text back to
- * the original DOM text nodes to create accurate Ranges for highlighting.
+ * For variant-aware search, both the keyword and the block text are folded
+ * to a canonical form (lowercase + Simplified Chinese fixed point) while a
+ * source map tracks every searchable code unit back to its offset in the
+ * original block text, which is then mapped to (node, offset) pairs to build
+ * accurate DOM Ranges. Length-changing case folds (e.g. İ → i̇) are therefore
+ * safe.
+ *
+ * The search is cooperative: it yields to the event loop on a time budget,
+ * supports cancellation, and stops at MAX_MATCHES.
  */
 
 import { converters, ensureConverters } from "../../shared/converter-logic";
@@ -19,222 +26,410 @@ export type SearchOptions = {
   exactMatch: boolean;
 };
 
+/** Hard cap on collected matches to bound memory and layout work. */
+export const MAX_MATCHES = 5000;
+
+/** How long the search may hog the main thread before yielding. */
+const YIELD_BUDGET_MS = 12;
+
+const HIGHLIGHT_CONTAINER_ID = "chinese-find-highlight-container";
+
+/** Subtrees that should never be searched. */
+const SKIPPED_TAGS = new Set([
+  "SCRIPT",
+  "STYLE",
+  "NOSCRIPT",
+  "TEMPLATE",
+  "TEXTAREA",
+]);
+
 /**
- * Normalizes text by repeatedly applying the v2s converter until the output
- * stabilises (fixed point). This is necessary because the converter data has
- * non-idempotent chains (e.g. 機→机→几), so a single pass would leave the
- * keyword and page text in different states.
+ * Elements that do not interrupt an inline text run. Anything else (block
+ * containers, <br>, replaced elements like <img>, ...) ends the current run,
+ * mirroring native find-in-page behaviour.
  */
-function normalizeToFixedPoint(text: string): string {
-  if (!converters.s) return text;
-  let result = text;
-  for (let i = 0; i < 3; i++) {
-    const next = converters.s.convert(result);
-    if (next === result) break;
-    result = next;
-  }
-  return result;
+const INLINE_TAGS = new Set([
+  "A",
+  "ABBR",
+  "B",
+  "BDI",
+  "BDO",
+  "BIG",
+  "CITE",
+  "CODE",
+  "DATA",
+  "DEL",
+  "DFN",
+  "EM",
+  "FONT",
+  "I",
+  "INS",
+  "KBD",
+  "MARK",
+  "NOBR",
+  "Q",
+  "RUBY",
+  "S",
+  "SAMP",
+  "SMALL",
+  "SPAN",
+  "STRONG",
+  "SUB",
+  "SUP",
+  "TIME",
+  "TT",
+  "U",
+  "VAR",
+]);
+
+// ============================================================================
+// Block collection
+// ============================================================================
+
+type Segment = {
+  node: Text;
+  /** Offset of this node's text within the concatenated block text. */
+  start: number;
+};
+
+type Block = {
+  text: string;
+  segments: Segment[];
+};
+
+function isInlineElement(el: Element): boolean {
+  return INLINE_TAGS.has(el.tagName);
 }
 
 /**
- * Normalizes a single character to its fixed-point form and returns it.
+ * Returns true if a block boundary lies between the previous and current
+ * text node because the walk *exited* a non-inline ancestor of `prev`.
+ * (Boundaries introduced by elements *visited* between the two nodes are
+ * detected by the walker loop itself.)
  */
-function normalizeCharToFixedPoint(char: string): string {
-  if (!converters.s) return char;
-  let result = char;
-  for (let i = 0; i < 3; i++) {
-    const next = converters.s.convert(result);
-    if (next === result) break;
-    result = next;
+function exitsBlockAncestor(prev: Text, curr: Text): boolean {
+  let el = prev.parentElement;
+  while (el && !el.contains(curr)) {
+    if (!isInlineElement(el)) return true;
+    el = el.parentElement;
   }
-  return result;
+  return false;
 }
 
 /**
- * Normalizes a text node's content and creates a source map to track character
- * indices back to the original text. This is crucial for creating accurate
- * DOM Ranges from matches found in the normalized string.
- * @param originalText The original text from the text node.
- * @returns An object containing the normalized text and the index map.
+ * Walks the DOM and groups text nodes into block runs.
  */
-function getNormalizedTextAndMap(originalText: string): {
-  normalizedText: string;
-  sourceMap: number[];
-} {
-  if (!converters.s) {
-    // If no converter, return original text and a 1:1 map
-    const sourceMap = [...new Array(originalText.length).keys()];
-    return { normalizedText: originalText, sourceMap };
-  }
-
-  const normalizedText = normalizeToFixedPoint(originalText);
-
-  const sourceMap: number[] = new Array(normalizedText.length).fill(-1);
-  let originalCodeUnitIndex = 0;
-  let normalizedCodeUnitIndex = 0;
-
-  const originalCharacters = Array.from(originalText);
-  for (const originalChar of originalCharacters) {
-    const convertedChar = normalizeCharToFixedPoint(originalChar);
-
-    // For each code unit in the convertedChar, map it back to the originalCodeUnitIndex
-    for (let i = 0; i < convertedChar.length; i++) {
-      if (normalizedCodeUnitIndex + i < sourceMap.length) {
-        sourceMap[normalizedCodeUnitIndex + i] = originalCodeUnitIndex;
-      }
-    }
-
-    normalizedCodeUnitIndex += convertedChar.length;
-    originalCodeUnitIndex += originalChar.length;
-  }
-  return { normalizedText, sourceMap };
-}
-
-/**
- * Finds all occurrences of a keyword within a text node using the appropriate strategy.
- * @param keyword The user's search term.
- * @param node The text node to search in.
- * @param options The search options.
- * @returns A promise that resolves to an array of `Range` objects.
- */
-async function collectMatches(
-  keyword: string,
-  node: Node,
-  options: SearchOptions,
-): Promise<Range[]> {
-  const originalText = node.textContent;
-  if (!originalText) return [];
-
-  // --- Strategy 1: Regular Expression ---
-  if (options.useRegex) {
-    const localMatches: Range[] = [];
-    try {
-      const regex = new RegExp(keyword, options.matchCase ? "g" : "gi");
-      let match: RegExpExecArray | null; // Explicitly type match
-      match = regex.exec(originalText); // Initial assignment
-      while (match !== null) {
-        if (!match[0]) {
-          if (regex.lastIndex === match.index) regex.lastIndex++;
-          match = regex.exec(originalText); // Move assignment inside
-          continue;
+function collectBlocks(root: HTMLElement): Block[] {
+  const walker = document.createTreeWalker(
+    root,
+    NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
+    {
+      acceptNode: (node) => {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          const el = node as Element;
+          if (SKIPPED_TAGS.has(el.tagName) || el.id === HIGHLIGHT_CONTAINER_ID) {
+            return NodeFilter.FILTER_REJECT;
+          }
+          return NodeFilter.FILTER_ACCEPT;
         }
-        const range = document.createRange();
-        range.setStart(node, match.index);
-        range.setEnd(node, match.index + match[0].length);
-        localMatches.push(range);
-        match = regex.exec(originalText); // Move assignment inside
+        return (node as Text).data.length > 0
+          ? NodeFilter.FILTER_ACCEPT
+          : NodeFilter.FILTER_REJECT;
+      },
+    },
+  );
+
+  const blocks: Block[] = [];
+  let text = "";
+  let segments: Segment[] = [];
+  let pendingBreak = false;
+  let prevText: Text | null = null;
+
+  const flush = () => {
+    if (text.length > 0) {
+      blocks.push({ text, segments });
+    }
+    text = "";
+    segments = [];
+  };
+
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if (!isInlineElement(node as Element)) {
+        pendingBreak = true;
       }
-    } catch (e) {
-      console.error("[ChineseFind] Invalid Regex:", e);
-      // In the future, we could provide UI feedback for invalid regex.
+    } else {
+      const textNode = node as Text;
+      if (
+        pendingBreak ||
+        (prevText && exitsBlockAncestor(prevText, textNode))
+      ) {
+        flush();
+      }
+      segments.push({ node: textNode, start: text.length });
+      text += textNode.data;
+      prevText = textNode;
+      pendingBreak = false;
     }
-    return localMatches;
+    node = walker.nextNode();
   }
+  flush();
 
-  // --- Strategy 2: Exact Match ---
-  if (options.exactMatch) {
-    const localMatches: Range[] = [];
-    let startIndex = 0;
-    while (startIndex < originalText.length) {
-      const index = options.matchCase
-        ? originalText.indexOf(keyword, startIndex)
-        : originalText.toLowerCase().indexOf(keyword.toLowerCase(), startIndex);
-
-      if (index === -1) break;
-
-      const range = document.createRange();
-      range.setStart(node, index);
-      range.setEnd(node, index + keyword.length);
-      localMatches.push(range);
-      startIndex = index + keyword.length;
-    }
-    return localMatches;
-  }
-
-  // --- Strategy 3: Normalization (Default) ---
-  await ensureConverters();
-  if (!converters.s) return [];
-
-  const normalizedKeyword = normalizeToFixedPoint(
-    options.matchCase ? keyword : keyword.toLowerCase(),
-  );
-  if (!normalizedKeyword) return [];
-
-  const { normalizedText, sourceMap } = getNormalizedTextAndMap(
-    options.matchCase ? originalText : originalText.toLowerCase(),
-  );
-
-  const localMatches: Range[] = [];
-  let startIndex = 0;
-  while (startIndex < normalizedText.length) {
-    const index = normalizedText.indexOf(normalizedKeyword, startIndex);
-    if (index === -1) break;
-
-    const originalStartIndex = sourceMap[index];
-
-    // To find the end, we need to find the start of the character *after* our match.
-    // We must use character-based length, not code-unit based `normalizedKeyword.length`.
-    const matchEndIndexInNormalized =
-      index + Array.from(normalizedKeyword).length;
-
-    // If the match extends to the end of the normalized text,
-    // the end index in the original text is simply its total length.
-    const originalEndIndex =
-      matchEndIndexInNormalized >= sourceMap.length
-        ? originalText.length
-        : sourceMap[matchEndIndexInNormalized];
-
-    const range = document.createRange();
-    range.setStart(node, originalStartIndex);
-    range.setEnd(node, originalEndIndex);
-    localMatches.push(range);
-
-    startIndex = index + normalizedKeyword.length;
-  }
-  return localMatches;
+  return blocks;
 }
+
+// ============================================================================
+// Text folding (case + variant normalization) with source mapping
+// ============================================================================
+
+/** Fixed-point normalization cache: folded char -> canonical form. */
+const charNormCache = new Map<string, string>();
+
+/**
+ * Normalizes a character to its Simplified Chinese fixed point. The converter
+ * data has non-idempotent chains (e.g. 機→机→几), so the conversion is
+ * repeated until stable.
+ */
+function normalizeChar(char: string): string {
+  const cached = charNormCache.get(char);
+  if (cached !== undefined) return cached;
+
+  let result = char;
+  if (converters.s) {
+    for (let i = 0; i < 3; i++) {
+      const next = converters.s.convert(result);
+      if (next === result) break;
+      result = next;
+    }
+  }
+  charNormCache.set(char, result);
+  return result;
+}
+
+type Searchable = {
+  text: string;
+  /**
+   * For each code unit of `text`, the offset (in code units) of the source
+   * character in the original string. `null` means the transform was the
+   * identity, i.e. searchable offsets equal original offsets.
+   */
+  map: number[] | null;
+};
+
+/**
+ * Builds the searchable form of a string, tracking a source map so matches
+ * can be located in the original text even when folding changes lengths.
+ */
+function buildSearchable(
+  original: string,
+  options: { matchCase: boolean; normalize: boolean },
+): Searchable {
+  if (options.matchCase && !options.normalize) {
+    return { text: original, map: null };
+  }
+
+  let text = "";
+  const map: number[] = [];
+  let offset = 0;
+
+  for (const char of original) {
+    let chunk = options.matchCase ? char : char.toLowerCase();
+    if (options.normalize) {
+      chunk = normalizeChar(chunk);
+    }
+    for (let i = 0; i < chunk.length; i++) {
+      map.push(offset);
+    }
+    text += chunk;
+    offset += char.length;
+  }
+
+  return { text, map };
+}
+
+/**
+ * Maps an exclusive match end index in searchable space back to an exclusive
+ * end offset in the original text. If the match ends mid-chunk, the range is
+ * extended to the end of that source character.
+ */
+function toOriginalEnd(
+  map: number[] | null,
+  end: number,
+  originalLength: number,
+): number {
+  if (map === null) return end;
+  if (end >= map.length) return originalLength;
+
+  const lastChunkStart = map[end - 1];
+  if (map[end] > lastChunkStart) return map[end];
+
+  let j = end;
+  while (j < map.length && map[j] === lastChunkStart) j++;
+  return j < map.length ? map[j] : originalLength;
+}
+
+// ============================================================================
+// Range construction
+// ============================================================================
+
+/** Binary search for the segment containing the given block offset. */
+function findSegment(segments: Segment[], offset: number): Segment {
+  let lo = 0;
+  let hi = segments.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (segments[mid].start <= offset) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return segments[lo];
+}
+
+/**
+ * Creates a Range for [start, end) in block-text coordinates. Returns null if
+ * the underlying nodes changed while the search was yielding.
+ */
+function createBlockRange(
+  block: Block,
+  start: number,
+  end: number,
+): Range | null {
+  if (end <= start) return null;
+  try {
+    const startSeg = findSegment(block.segments, start);
+    const endSeg = findSegment(block.segments, end - 1);
+    const range = document.createRange();
+    range.setStart(startSeg.node, start - startSeg.start);
+    range.setEnd(endSeg.node, end - endSeg.start);
+    return range;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================================
+// Per-block search strategies
+// ============================================================================
+
+function searchBlockWithRegex(
+  block: Block,
+  regex: RegExp,
+  matches: Range[],
+): void {
+  regex.lastIndex = 0;
+  let match = regex.exec(block.text);
+  while (match !== null && matches.length < MAX_MATCHES) {
+    if (!match[0]) {
+      regex.lastIndex++;
+    } else {
+      const range = createBlockRange(
+        block,
+        match.index,
+        match.index + match[0].length,
+      );
+      if (range) matches.push(range);
+    }
+    match = regex.exec(block.text);
+  }
+}
+
+function searchBlockWithKeyword(
+  block: Block,
+  keyword: string,
+  options: { matchCase: boolean; normalize: boolean },
+  matches: Range[],
+): void {
+  const { text, map } = buildSearchable(block.text, options);
+  if (text.length < keyword.length) return;
+
+  let index = text.indexOf(keyword);
+  while (index !== -1 && matches.length < MAX_MATCHES) {
+    const start = map === null ? index : map[index];
+    const end = toOriginalEnd(map, index + keyword.length, block.text.length);
+    const range = createBlockRange(block, start, end);
+    if (range) matches.push(range);
+    index = text.indexOf(keyword, index + keyword.length);
+  }
+}
+
+// ============================================================================
+// Public API
+// ============================================================================
+
+const yieldToEventLoop = () =>
+  new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
  * Performs a search on the page content for a given keyword and options.
- * This is the main entry point for this module.
+ *
  * @param keyword The search term.
  * @param options The search options.
- * @returns A promise that resolves to an array of `Range` objects for each visible match.
+ * @param isCancelled Cooperative cancellation probe; checked whenever the
+ *   search yields. A cancelled search returns early with partial results
+ *   (the caller is expected to discard them).
+ * @returns A promise that resolves to an array of `Range` objects for each
+ *   visible match, capped at {@link MAX_MATCHES}.
  */
 export async function performSearch(
   keyword: string,
   options: SearchOptions,
+  isCancelled: () => boolean = () => false,
 ): Promise<Range[]> {
   const trimmedKeyword = keyword.trim();
-  if (!trimmedKeyword) {
-    return [];
+  if (!trimmedKeyword || !document.body) return [];
+
+  const normalize = !options.useRegex && !options.exactMatch;
+  if (normalize) {
+    await ensureConverters();
+    if (isCancelled()) return [];
   }
 
+  let regex: RegExp | null = null;
+  let searchableKeyword = "";
+  if (options.useRegex) {
+    try {
+      regex = new RegExp(trimmedKeyword, options.matchCase ? "g" : "gi");
+    } catch (e) {
+      console.error("[ChineseFind] Invalid Regex:", e);
+      return [];
+    }
+  } else {
+    searchableKeyword = buildSearchable(trimmedKeyword, {
+      matchCase: options.matchCase,
+      normalize,
+    }).text;
+    if (!searchableKeyword) return [];
+  }
+
+  const blocks = collectBlocks(document.body);
   const matches: Range[] = [];
-  const walker = document.createTreeWalker(
-    document.body,
-    NodeFilter.SHOW_TEXT,
-    {
-      acceptNode: (node) =>
-        !node.parentElement?.closest("#chinese-find-highlight-container") &&
-        node.textContent?.trim()
-          ? NodeFilter.FILTER_ACCEPT
-          : NodeFilter.FILTER_REJECT,
-    },
-  );
+  let lastYield = performance.now();
 
-  const nodesToSearch: Node[] = [];
-  while (walker.nextNode()) {
-    nodesToSearch.push(walker.currentNode);
+  for (const block of blocks) {
+    if (matches.length >= MAX_MATCHES) break;
+
+    if (performance.now() - lastYield > YIELD_BUDGET_MS) {
+      await yieldToEventLoop();
+      if (isCancelled()) return matches;
+      lastYield = performance.now();
+    }
+
+    if (regex) {
+      searchBlockWithRegex(block, regex, matches);
+    } else {
+      searchBlockWithKeyword(
+        block,
+        searchableKeyword,
+        { matchCase: options.matchCase, normalize },
+        matches,
+      );
+    }
   }
 
-  const matchPromises = nodesToSearch.map((node) =>
-    collectMatches(trimmedKeyword, node, options),
-  );
-  const results = await Promise.all(matchPromises);
-  results.forEach((nodeMatches) => {
-    matches.push(...nodeMatches);
-  });
-
-  return matches.filter((r) => r.getClientRects().length > 0);
+  // Drop matches that are not visible (display:none, empty layout, ...).
+  // Pure layout reads, so this triggers at most one reflow.
+  return matches.filter((range) => range.getClientRects().length > 0);
 }
