@@ -2,7 +2,6 @@ import { Menu, Target } from "~/types/messaging";
 import { convertPage } from "./page-conversion";
 import {
   applySearchKeyword,
-  clearSearch,
   getSearchState,
   navigateMatches,
   refreshSearch,
@@ -90,7 +89,9 @@ export function registerMessaging(): void {
     });
 
     port.onDisconnect.addListener(() => {
-      clearSearch();
+      // Intentionally keep highlights: the popup closes whenever the user
+      // clicks the page, and losing all results would defeat the search.
+      // Highlights are cleared by Esc, an empty query, or page navigation.
     });
   });
 }

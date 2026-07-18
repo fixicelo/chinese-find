@@ -33,10 +33,15 @@ const options: SearchOptions = {
 };
 
 let domObserver: MutationObserver | null = null;
+/** Set when a mutation arrives while the tab is hidden; searched on return. */
+let pendingHiddenRefresh = false;
 const debouncedObserverSearch = debounce(() => {
-  if (currentKeyword) {
-    void runSearch(true);
+  if (!currentKeyword) return;
+  if (document.hidden) {
+    pendingHiddenRefresh = true;
+    return;
   }
+  void runSearch(true);
 }, 500);
 
 // ============================================================================
@@ -56,6 +61,22 @@ export function initSearchController(): void {
   });
 
   initDomObserver();
+
+  // Clear highlights with Esc, mirroring the native find bar. Highlights
+  // intentionally survive popup close, so this is the in-page way out.
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && matches.length > 0) {
+      clearSearch();
+    }
+  });
+
+  // Catch up on mutations that were skipped while the tab was hidden.
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && pendingHiddenRefresh) {
+      pendingHiddenRefresh = false;
+      if (currentKeyword) void runSearch(true);
+    }
+  });
 
   // Overlay fallback only: engine-painted highlights track layout natively.
   if (highlight.needsViewportTracking) {
