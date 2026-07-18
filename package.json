@@ -35,11 +35,11 @@
     "url": "https://github.com/fixicelo/chinese-find/issues"
   },
   "devDependencies": {
-    "@wxt-dev/auto-icons": "^1.1.0",
+    "@wxt-dev/auto-icons": "^1.1.1",
     "jsdom": "^29.1.1",
-    "typescript": "^5.9.2",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.10",
-    "wxt": "^0.20.6"
+    "wxt": "^0.20.27"
   },
   "dependencies": {
     "char_converter": "^1.0.6"
