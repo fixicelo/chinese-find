@@ -38,6 +38,7 @@ const behavior = {
   multiTerm: true,
   keepHighlights: true,
   inPageShortcuts: true,
+  locatePulse: false,
 };
 
 function searchOptions(): SearchOptions {
@@ -62,6 +63,7 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
   behavior.multiTerm = settings.multiTerm;
   behavior.keepHighlights = settings.keepHighlights;
   behavior.inPageShortcuts = settings.inPageShortcuts;
+  behavior.locatePulse = settings.locatePulse;
   return affectsResults;
 }
 
@@ -458,13 +460,21 @@ function navigate(step: number): void {
 
   highlight.renderHighlights(highlightContainer, matches, currentIndex);
 
-  // Skip scrolling entirely when the match is already fully visible.
   const current = matches[currentIndex]?.range;
-  if (!current || highlight.isRangeFullyVisible(current)) return;
+  if (!current) return;
 
-  try {
-    scrollRangeIntoView(current);
-  } catch {
-    /* Range may be invalid */
+  // Skip scrolling entirely when the match is already fully visible.
+  if (!highlight.isRangeFullyVisible(current)) {
+    try {
+      scrollRangeIntoView(current);
+    } catch {
+      /* Range may be invalid */
+    }
+  }
+
+  // Guide the eye on explicit navigation only; pulsing on every keystroke
+  // (step 0 lands on the first match of each new search) would be noisy.
+  if (step !== 0 && behavior.locatePulse) {
+    highlight.pulseAtRange(current);
   }
 }

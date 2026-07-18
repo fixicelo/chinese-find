@@ -395,5 +395,58 @@ export function clearAllHighlights(
     clearHighlightRegistry();
   }
   container.innerHTML = "";
+  removePulse();
   resetState();
+}
+
+// ============================================================================
+// Locate pulse
+// ============================================================================
+
+let pulseElement: HTMLDivElement | null = null;
+let pulseCleanupTimer: number | undefined;
+
+function removePulse(): void {
+  clearTimeout(pulseCleanupTimer);
+  pulseElement?.remove();
+  pulseElement = null;
+}
+
+/**
+ * Plays a brief shrinking-ring animation converging on the range, guiding
+ * the eye to the current match. The transient element is pointer-inert and
+ * removes itself when the animation finishes. Skipped when the user prefers
+ * reduced motion.
+ */
+export function pulseAtRange(range: Range): void {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+
+  let rect: DOMRect;
+  try {
+    rect = range.getBoundingClientRect();
+  } catch {
+    return;
+  }
+  if (rect.width === 0 && rect.height === 0) return;
+
+  removePulse();
+
+  const pad = 6;
+  const el = document.createElement("div");
+  el.className = "chinese-find-pulse";
+  el.style.cssText = `
+    position: fixed;
+    top: ${rect.top - pad}px;
+    left: ${rect.left - pad}px;
+    width: ${rect.width + pad * 2}px;
+    height: ${rect.height + pad * 2}px;
+    z-index: 2147483646;
+    pointer-events: none;
+  `;
+  el.addEventListener("animationend", removePulse);
+  // Safety net if the page disables animations.
+  pulseCleanupTimer = window.setTimeout(removePulse, 1500);
+
+  (document.body ?? document.documentElement).appendChild(el);
+  pulseElement = el;
 }

@@ -74,4 +74,6 @@ export type UserSettings = {
   keepHighlights: boolean;
   /** Enable in-page keys: F3 / Ctrl+G navigate, Esc clears (default on). */
   inPageShortcuts: boolean;
+  /** Play a shrinking-ring locate animation when navigating (default off). */
+  locatePulse: boolean;
 };

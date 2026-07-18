@@ -96,6 +96,13 @@ if (app) {
               </div>
               <p class="field-desc">啟用 F3 / Ctrl+G / Esc 頁面按鍵。若與網站本身的快捷鍵衝突，可關閉。</p>
             </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="locate-pulse">跳轉定位動畫</label>
+                <label class="switch"><input type="checkbox" id="locate-pulse" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">按上一個／下一個時，以縮圈動畫指向目前結果，方便在密集頁面中定位。</p>
+            </div>
           </section>
           <section class="options-card">
             <h2 class="card-title">主題</h2>
@@ -164,6 +171,7 @@ const dom = {
   inPageShortcuts: document.querySelector<HTMLInputElement>(
     "#in-page-shortcuts",
   ),
+  locatePulse: document.querySelector<HTMLInputElement>("#locate-pulse"),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
   saveStatus: document.getElementById("save-status"),
@@ -202,6 +210,7 @@ function hydrateUI(s: UserSettings) {
   if (dom.multiTerm) dom.multiTerm.checked = s.multiTerm;
   if (dom.keepHighlights) dom.keepHighlights.checked = s.keepHighlights;
   if (dom.inPageShortcuts) dom.inPageShortcuts.checked = s.inPageShortcuts;
+  if (dom.locatePulse) dom.locatePulse.checked = s.locatePulse;
 
   updatePreview(s);
 }
@@ -266,6 +275,7 @@ function setupListeners() {
       partial.keepHighlights = dom.keepHighlights.checked;
     if (dom.inPageShortcuts)
       partial.inPageShortcuts = dom.inPageShortcuts.checked;
+    if (dom.locatePulse) partial.locatePulse = dom.locatePulse.checked;
     debouncedSave(partial);
   };
 
@@ -285,6 +295,7 @@ function setupListeners() {
   dom.multiTerm?.addEventListener("change", onBehaviorChange);
   dom.keepHighlights?.addEventListener("change", onBehaviorChange);
   dom.inPageShortcuts?.addEventListener("change", onBehaviorChange);
+  dom.locatePulse?.addEventListener("change", onBehaviorChange);
 
   dom.resetAll?.addEventListener("click", () => {
     if (confirm("您確定要將所有設定重設為預設值嗎？")) {

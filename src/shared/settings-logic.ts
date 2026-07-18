@@ -55,6 +55,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   multiTerm: true,
   keepHighlights: true,
   inPageShortcuts: true,
+  locatePulse: false,
 };
 
 // ============================================================================
@@ -134,6 +135,7 @@ function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
     keepHighlights: stored.keepHighlights ?? DEFAULT_SETTINGS.keepHighlights,
     inPageShortcuts:
       stored.inPageShortcuts ?? DEFAULT_SETTINGS.inPageShortcuts,
+    locatePulse: stored.locatePulse ?? DEFAULT_SETTINGS.locatePulse,
   };
 }
 
