@@ -241,6 +241,43 @@ function getClippedRect(rect: DOMRect, containerNode: Node): DOMRect | null {
 }
 
 /**
+ * Returns true when every rendered rect of the range is fully visible:
+ * inside the viewport and not clipped by scrollable/overflow ancestors.
+ * Used to decide whether navigating to a match needs to scroll at all —
+ * scrolling already-visible matches would re-center overflow containers
+ * (e.g. nav bars) and permanently shift their content.
+ */
+export function isRangeFullyVisible(range: Range): boolean {
+  try {
+    let sawRect = false;
+    for (const rect of range.getClientRects()) {
+      if (rect.width < 1 || rect.height < 1) continue;
+      sawRect = true;
+
+      const clipped = getClippedRect(rect, range.commonAncestorContainer);
+      if (!clipped) return false;
+      if (
+        clipped.width < rect.width - 1 ||
+        clipped.height < rect.height - 1
+      ) {
+        return false;
+      }
+      if (
+        clipped.top < 0 ||
+        clipped.left < 0 ||
+        clipped.bottom > window.innerHeight ||
+        clipped.right > window.innerWidth
+      ) {
+        return false;
+      }
+    }
+    return sawRect;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Appends absolutely-positioned divs covering a Range's client rects.
  */
 function appendRangeOverlays(

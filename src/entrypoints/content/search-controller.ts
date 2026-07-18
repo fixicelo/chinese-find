@@ -382,6 +382,74 @@ function stopDomObserver(): void {
 // Navigation
 // ============================================================================
 
+/** Walks up the tree, crossing shadow boundaries via the host element. */
+function parentOf(el: Element): HTMLElement | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? (root.host as HTMLElement) : null;
+}
+
+/**
+ * Scrolls a range into view without ever touching `overflow: hidden`
+ * ancestors. `scrollIntoView()` re-centers every scrollable ancestor —
+ * including hidden-overflow containers like tab bars — and since those have
+ * no scrollbar, the shifted content looks permanently broken to the user.
+ *
+ * Only user-scrollable containers (`overflow: auto|scroll`) are adjusted,
+ * then the window scroller centers the match vertically.
+ */
+function scrollRangeIntoView(range: Range): void {
+  let el =
+    range.startContainer.nodeType === Node.ELEMENT_NODE
+      ? (range.startContainer as HTMLElement)
+      : range.startContainer.parentElement;
+
+  while (el && el !== document.body && el !== document.documentElement) {
+    const style = window.getComputedStyle(el);
+    const scrollableY =
+      (style.overflowY === "auto" || style.overflowY === "scroll") &&
+      el.scrollHeight > el.clientHeight;
+    const scrollableX =
+      (style.overflowX === "auto" || style.overflowX === "scroll") &&
+      el.scrollWidth > el.clientWidth;
+
+    if (scrollableY || scrollableX) {
+      const target = range.getBoundingClientRect();
+      const container = el.getBoundingClientRect();
+      if (
+        scrollableY &&
+        (target.top < container.top || target.bottom > container.bottom)
+      ) {
+        el.scrollTop +=
+          target.top -
+          container.top -
+          (el.clientHeight - target.height) / 2;
+      }
+      if (
+        scrollableX &&
+        (target.left < container.left || target.right > container.right)
+      ) {
+        el.scrollLeft +=
+          target.left -
+          container.left -
+          (el.clientWidth - target.width) / 2;
+      }
+    }
+    el = parentOf(el);
+  }
+
+  const rect = range.getBoundingClientRect();
+  const top =
+    window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
+  let left = window.scrollX;
+  if (rect.left < 0) {
+    left = window.scrollX + rect.left - 16;
+  } else if (rect.right > window.innerWidth) {
+    left = window.scrollX + rect.right - window.innerWidth + 16;
+  }
+  window.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
+}
+
 function navigate(step: number): void {
   if (matches.length === 0) return;
 
@@ -390,11 +458,12 @@ function navigate(step: number): void {
 
   highlight.renderHighlights(highlightContainer, matches, currentIndex);
 
+  // Skip scrolling entirely when the match is already fully visible.
+  const current = matches[currentIndex]?.range;
+  if (!current || highlight.isRangeFullyVisible(current)) return;
+
   try {
-    matches[currentIndex]?.range.startContainer.parentElement?.scrollIntoView({
-      block: "center",
-      behavior: "auto",
-    });
+    scrollRangeIntoView(current);
   } catch {
     /* Range may be invalid */
   }
