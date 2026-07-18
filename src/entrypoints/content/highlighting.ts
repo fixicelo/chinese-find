@@ -19,9 +19,30 @@ import {
   colorSettingToRgba,
   type UserSettings,
 } from "../../shared/settings-logic";
+import type { SearchMatch } from "./dom-search";
 
-const MATCH_HIGHLIGHT_NAME = "chinese-find-match";
+/**
+ * Registry names for per-term match colors. The first term uses the
+ * user-configurable color; the rest use a fixed palette. Terms beyond the
+ * palette cycle.
+ */
+const MATCH_HIGHLIGHT_NAMES = [
+  "chinese-find-match",
+  "chinese-find-match-1",
+  "chinese-find-match-2",
+  "chinese-find-match-3",
+  "chinese-find-match-4",
+];
 const CURRENT_HIGHLIGHT_NAME = "chinese-find-current";
+
+/** Background colors per term slot. Keep in sync with style.css. */
+const TERM_COLORS = [
+  "var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4))",
+  "rgba(80, 190, 110, 0.45)",
+  "rgba(90, 160, 255, 0.45)",
+  "rgba(255, 120, 190, 0.45)",
+  "rgba(180, 130, 255, 0.45)",
+];
 
 const supportsHighlightAPI =
   typeof CSS !== "undefined" && "highlights" in CSS;
@@ -36,7 +57,7 @@ export const needsViewportTracking = !supportsHighlightAPI;
 // Module State (latest render inputs)
 // ============================================================================
 
-let lastMatches: Range[] = [];
+let lastMatches: SearchMatch[] = [];
 let lastCurrentIndex = -1;
 
 // ============================================================================
@@ -93,14 +114,13 @@ export function applyHighlightSettings(settings: UserSettings): void {
  * Keep in sync with the document-level rules in style.css. The CSS custom
  * properties themselves inherit across shadow boundaries.
  */
-const SHADOW_HIGHLIGHT_RULES = `
-::highlight(${MATCH_HIGHLIGHT_NAME}) {
-  background-color: var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4));
-}
-::highlight(${CURRENT_HIGHLIGHT_NAME}) {
-  background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6));
-}
-`;
+const SHADOW_HIGHLIGHT_RULES = [
+  ...MATCH_HIGHLIGHT_NAMES.map(
+    (name, i) =>
+      `::highlight(${name}) { background-color: ${TERM_COLORS[i]}; }`,
+  ),
+  `::highlight(${CURRENT_HIGHLIGHT_NAME}) { background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6)); }`,
+].join("\n");
 
 let shadowSheet: CSSStyleSheet | null = null;
 const styledShadowRoots = new WeakSet<ShadowRoot>();
@@ -121,30 +141,51 @@ function ensureShadowHighlightStyles(range: Range): void {
   }
 }
 
+/** Removes every extension entry from the highlight registry. */
+function clearHighlightRegistry(): void {
+  for (const name of MATCH_HIGHLIGHT_NAMES) {
+    CSS.highlights.delete(name);
+  }
+  CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+}
+
 /** Registers all matches with the CSS Custom Highlight API. */
 function updateHighlightRegistry(): void {
   if (lastMatches.length === 0) {
-    CSS.highlights.delete(MATCH_HIGHLIGHT_NAME);
-    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+    clearHighlightRegistry();
     return;
   }
 
-  const matchHighlight = new Highlight();
+  const buckets = MATCH_HIGHLIGHT_NAMES.map(() => {
+    const highlight = new Highlight();
+    highlight.priority = 1;
+    return highlight;
+  });
   const currentHighlight = new Highlight();
-  matchHighlight.priority = 1;
   currentHighlight.priority = 2;
 
   for (let i = 0; i < lastMatches.length; i++) {
-    ensureShadowHighlightStyles(lastMatches[i]);
+    const match = lastMatches[i];
+    ensureShadowHighlightStyles(match.range);
     if (i === lastCurrentIndex) {
-      currentHighlight.add(lastMatches[i]);
+      currentHighlight.add(match.range);
     } else {
-      matchHighlight.add(lastMatches[i]);
+      buckets[match.term % MATCH_HIGHLIGHT_NAMES.length].add(match.range);
     }
   }
 
-  CSS.highlights.set(MATCH_HIGHLIGHT_NAME, matchHighlight);
-  CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, currentHighlight);
+  MATCH_HIGHLIGHT_NAMES.forEach((name, i) => {
+    if (buckets[i].size > 0) {
+      CSS.highlights.set(name, buckets[i]);
+    } else {
+      CSS.highlights.delete(name);
+    }
+  });
+  if (currentHighlight.size > 0) {
+    CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, currentHighlight);
+  } else {
+    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+  }
 }
 
 // ============================================================================
@@ -230,12 +271,16 @@ function appendRangeOverlays(
 /** Full overlay rendering (fallback path). */
 function renderOverlays(container: HTMLElement): void {
   container.innerHTML = "";
-  lastMatches.forEach((range, i) => {
-    appendRangeOverlays(
-      range,
-      `chinese-find-highlight${i === lastCurrentIndex ? " current" : ""}`,
-      container,
-    );
+  lastMatches.forEach((match, i) => {
+    const termSlot = match.term % MATCH_HIGHLIGHT_NAMES.length;
+    const classes = [
+      "chinese-find-highlight",
+      termSlot > 0 ? `k${termSlot}` : "",
+      i === lastCurrentIndex ? "current" : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    appendRangeOverlays(match.range, classes, container);
   });
 }
 
@@ -275,7 +320,7 @@ function scheduleRender(container: HTMLElement): void {
  */
 export function renderHighlights(
   container: HTMLElement,
-  matches: Range[],
+  matches: SearchMatch[],
   currentIndex: number,
 ): void {
   lastMatches = matches;
@@ -304,8 +349,7 @@ export function clearAllHighlights(
   lastMatches = [];
   lastCurrentIndex = -1;
   if (supportsHighlightAPI) {
-    CSS.highlights.delete(MATCH_HIGHLIGHT_NAME);
-    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+    clearHighlightRegistry();
   }
   container.innerHTML = "";
   resetState();

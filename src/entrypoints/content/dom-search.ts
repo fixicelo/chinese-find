@@ -34,6 +34,18 @@ export type SearchOptions = {
 /** Hard cap on collected matches to bound memory and layout work. */
 export const MAX_MATCHES = 5000;
 
+/** Maximum number of simultaneously highlighted terms. */
+export const MAX_TERMS = 5;
+
+/**
+ * A single match: the DOM Range plus the index of the search term that
+ * produced it (drives per-term highlight colors).
+ */
+export type SearchMatch = {
+  range: Range;
+  term: number;
+};
+
 /** How long the search may hog the main thread before yielding. */
 const YIELD_BUDGET_MS = 12;
 
@@ -388,44 +400,49 @@ function createBlockRange(
 // Per-block search strategies
 // ============================================================================
 
+/** A match located in block-text coordinates, before Range creation. */
+type BlockHit = { start: number; end: number; term: number };
+
 function searchBlockWithRegex(
   block: Block,
   regex: RegExp,
-  matches: Range[],
+  hits: BlockHit[],
 ): void {
   regex.lastIndex = 0;
   let match = regex.exec(block.text);
-  while (match !== null && matches.length < MAX_MATCHES) {
+  while (match !== null && hits.length < MAX_MATCHES) {
     if (!match[0]) {
       regex.lastIndex++;
     } else {
-      const range = createBlockRange(
-        block,
-        match.index,
-        match.index + match[0].length,
-      );
-      if (range) matches.push(range);
+      hits.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        term: 0,
+      });
     }
     match = regex.exec(block.text);
   }
 }
 
-function searchBlockWithKeyword(
+function searchBlockWithKeywords(
   block: Block,
-  keyword: string,
+  keywords: string[],
   options: { matchCase: boolean; normalize: boolean },
-  matches: Range[],
+  hits: BlockHit[],
 ): void {
   const { text, map } = getSearchable(block.text, options);
-  if (text.length < keyword.length) return;
 
-  let index = text.indexOf(keyword);
-  while (index !== -1 && matches.length < MAX_MATCHES) {
-    const start = map === null ? index : map[index];
-    const end = toOriginalEnd(map, index + keyword.length, block.text.length);
-    const range = createBlockRange(block, start, end);
-    if (range) matches.push(range);
-    index = text.indexOf(keyword, index + keyword.length);
+  for (let term = 0; term < keywords.length; term++) {
+    const keyword = keywords[term];
+    if (text.length < keyword.length) continue;
+
+    let index = text.indexOf(keyword);
+    while (index !== -1 && hits.length < MAX_MATCHES) {
+      const start = map === null ? index : map[index];
+      const end = toOriginalEnd(map, index + keyword.length, block.text.length);
+      if (end > start) hits.push({ start, end, term });
+      index = text.indexOf(keyword, index + keyword.length);
+    }
   }
 }
 
@@ -437,26 +454,29 @@ const yieldToEventLoop = () =>
   new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /**
- * Performs a search on the page content for a given keyword and options.
+ * Performs a search on the page content for one or more terms.
  *
- * @param keyword The search term.
+ * @param keywords The search terms. Each term is matched independently and
+ *   tagged with its index for per-term coloring; results are returned in
+ *   document order. In regex mode only the first entry is used.
  * @param options The search options.
  * @param isCancelled Cooperative cancellation probe; checked whenever the
  *   search yields. A cancelled search returns early with partial results
  *   (the caller is expected to discard them).
  * @param onShadowRoot Invoked for every shadow root the walk descends into,
  *   letting the caller observe it for mutations.
- * @returns A promise that resolves to an array of `Range` objects for each
- *   visible match, capped at {@link MAX_MATCHES}.
+ * @returns A promise resolving to the visible matches, capped at
+ *   {@link MAX_MATCHES}.
  */
 export async function performSearch(
-  keyword: string,
+  keywords: string[],
   options: SearchOptions,
   isCancelled: () => boolean = () => false,
   onShadowRoot?: (root: ShadowRoot) => void,
-): Promise<Range[]> {
-  const trimmedKeyword = keyword.trim();
-  if (!trimmedKeyword || !document.body) return [];
+): Promise<SearchMatch[]> {
+  const terms = [...new Set(keywords.map((k) => k.trim()).filter(Boolean))]
+    .slice(0, MAX_TERMS);
+  if (terms.length === 0 || !document.body) return [];
 
   const normalize = !options.useRegex && !options.exactMatch;
   if (normalize) {
@@ -465,24 +485,27 @@ export async function performSearch(
   }
 
   let regex: RegExp | null = null;
-  let searchableKeyword = "";
+  let searchableKeywords: string[] = [];
   if (options.useRegex) {
     try {
-      regex = new RegExp(trimmedKeyword, options.matchCase ? "g" : "gi");
+      regex = new RegExp(terms[0], options.matchCase ? "g" : "gi");
     } catch (e) {
       console.error("[ChineseFind] Invalid Regex:", e);
       return [];
     }
   } else {
-    searchableKeyword = buildSearchable(trimmedKeyword, {
-      matchCase: options.matchCase,
-      normalize,
-    }).text;
-    if (!searchableKeyword) return [];
+    searchableKeywords = terms
+      .map(
+        (term) =>
+          buildSearchable(term, { matchCase: options.matchCase, normalize })
+            .text,
+      )
+      .filter(Boolean);
+    if (searchableKeywords.length === 0) return [];
   }
 
   const blocks = collectBlocks(document.body, onShadowRoot);
-  const matches: Range[] = [];
+  const matches: SearchMatch[] = [];
   let lastYield = performance.now();
 
   for (const block of blocks) {
@@ -494,19 +517,29 @@ export async function performSearch(
       lastYield = performance.now();
     }
 
+    const hits: BlockHit[] = [];
     if (regex) {
-      searchBlockWithRegex(block, regex, matches);
+      searchBlockWithRegex(block, regex, hits);
     } else {
-      searchBlockWithKeyword(
+      searchBlockWithKeywords(
         block,
-        searchableKeyword,
+        searchableKeywords,
         { matchCase: options.matchCase, normalize },
-        matches,
+        hits,
       );
+    }
+
+    // Document order within the block, regardless of which term matched.
+    hits.sort((a, b) => a.start - b.start || a.end - b.end || a.term - b.term);
+
+    for (const hit of hits) {
+      if (matches.length >= MAX_MATCHES) break;
+      const range = createBlockRange(block, hit.start, hit.end);
+      if (range) matches.push({ range, term: hit.term });
     }
   }
 
   // Drop matches that are not visible (display:none, empty layout, ...).
   // Pure layout reads, so this triggers at most one reflow.
-  return matches.filter((range) => range.getClientRects().length > 0);
+  return matches.filter((match) => match.range.getClientRects().length > 0);
 }

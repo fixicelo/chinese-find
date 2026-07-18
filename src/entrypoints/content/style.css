@@ -3,9 +3,26 @@
   --chinese-find-current-bg: rgba(255, 150, 0, 0.6);
 }
 
-/* CSS Custom Highlight API path (no overlay elements needed) */
+/* CSS Custom Highlight API path (no overlay elements needed).
+   Terms 1-4 use a fixed palette; keep in sync with highlighting.ts. */
 ::highlight(chinese-find-match) {
   background-color: var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4));
+}
+
+::highlight(chinese-find-match-1) {
+  background-color: rgba(80, 190, 110, 0.45);
+}
+
+::highlight(chinese-find-match-2) {
+  background-color: rgba(90, 160, 255, 0.45);
+}
+
+::highlight(chinese-find-match-3) {
+  background-color: rgba(255, 120, 190, 0.45);
+}
+
+::highlight(chinese-find-match-4) {
+  background-color: rgba(180, 130, 255, 0.45);
 }
 
 ::highlight(chinese-find-current) {
@@ -18,6 +35,22 @@
   pointer-events: none;
   position: relative;
   z-index: 9999;
+}
+
+.chinese-find-highlight.k1 {
+  background: rgba(80, 190, 110, 0.45);
+}
+
+.chinese-find-highlight.k2 {
+  background: rgba(90, 160, 255, 0.45);
+}
+
+.chinese-find-highlight.k3 {
+  background: rgba(255, 120, 190, 0.45);
+}
+
+.chinese-find-highlight.k4 {
+  background: rgba(180, 130, 255, 0.45);
 }
 
 .chinese-find-highlight.current {

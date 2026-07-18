@@ -11,7 +11,11 @@ import {
   subscribeToSettings,
 } from "../../shared/settings-logic";
 import { debounce } from "../../shared/utils";
-import { performSearch, type SearchOptions } from "./dom-search";
+import {
+  performSearch,
+  type SearchMatch,
+  type SearchOptions,
+} from "./dom-search";
 import * as highlight from "./highlighting";
 import { mountHighlightContainer } from "./highlighting";
 
@@ -21,7 +25,7 @@ import { mountHighlightContainer } from "./highlighting";
 
 let highlightContainer: HTMLElement;
 
-let matches: Range[] = [];
+let matches: SearchMatch[] = [];
 let currentIndex = -1;
 let currentKeyword = "";
 let searchGeneration = 0;
@@ -195,6 +199,18 @@ export function clearSearch(): void {
 // Search Logic
 // ============================================================================
 
+/**
+ * Splits the raw query into search terms. Whitespace separates terms (each
+ * gets its own highlight color); wrapping the whole query in quotes ("..."
+ * or 「...」) searches it as a single phrase, spaces included.
+ */
+function parseSearchTerms(raw: string): string[] {
+  const trimmed = raw.trim();
+  const quoted = /^"(.+)"$/s.exec(trimmed) ?? /^「(.+)」$/s.exec(trimmed);
+  if (quoted) return [quoted[1]];
+  return trimmed.split(/\s+/);
+}
+
 async function runSearch(isAutomatic = false): Promise<void> {
   if (!document.body) return;
 
@@ -211,7 +227,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
 
   const oldCurrentRange =
     currentIndex >= 0 && currentIndex < matches.length
-      ? matches[currentIndex]
+      ? matches[currentIndex].range
       : null;
   const oldCurrentIndex = currentIndex;
 
@@ -219,7 +235,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
   // replace them atomically below, avoiding a flicker on every keystroke.
   const generation = ++searchGeneration;
   const newMatches = await performSearch(
-    keyword,
+    options.useRegex ? [keyword] : parseSearchTerms(keyword),
     options,
     () => generation !== searchGeneration,
     observeShadowRoot,
@@ -233,11 +249,11 @@ async function runSearch(isAutomatic = false): Promise<void> {
       let newIndex = -1;
       if (oldCurrentRange) {
         newIndex = matches.findIndex(
-          (newRange) =>
-            newRange.startContainer === oldCurrentRange.startContainer &&
-            newRange.endContainer === oldCurrentRange.endContainer &&
-            newRange.startOffset === oldCurrentRange.startOffset &&
-            newRange.endOffset === oldCurrentRange.endOffset,
+          (match) =>
+            match.range.startContainer === oldCurrentRange.startContainer &&
+            match.range.endContainer === oldCurrentRange.endContainer &&
+            match.range.startOffset === oldCurrentRange.startOffset &&
+            match.range.endOffset === oldCurrentRange.endOffset,
         );
       }
       // Fall back to the previous numeric position (e.g. after a page
@@ -325,7 +341,7 @@ function navigate(step: number): void {
   highlight.renderHighlights(highlightContainer, matches, currentIndex);
 
   try {
-    matches[currentIndex]?.startContainer.parentElement?.scrollIntoView({
+    matches[currentIndex]?.range.startContainer.parentElement?.scrollIntoView({
       block: "center",
       behavior: "auto",
     });
