@@ -30,7 +30,6 @@ const STORAGE_KEY = "chineseFindSettings";
 
 const DEFAULT_MATCH_COLOR: ColorSetting = { hex: "#ffea00", alpha: 0.5 };
 const DEFAULT_CURRENT_COLOR: ColorSetting = { hex: "#ff9800", alpha: 0.7 };
-const DEFAULT_OUTLINE_COLOR: ColorSetting = { hex: "#ff9800", alpha: 1 };
 
 /**
  * Default settings, used for initialization or resetting.
@@ -39,8 +38,6 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: Theme.System,
   matchHighlight: DEFAULT_MATCH_COLOR,
   currentHighlight: DEFAULT_CURRENT_COLOR,
-  currentOutline: DEFAULT_OUTLINE_COLOR,
-  showOutline: false,
 };
 
 // ============================================================================
@@ -92,6 +89,25 @@ export function colorSettingToRgba(setting: ColorSetting): string {
 // ============================================================================
 
 /**
+ * Merges a partial/stale stored object into a complete settings object.
+ * Fields are picked explicitly so removed/unknown keys from older versions
+ * are dropped, and every field is guaranteed a value.
+ */
+function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
+  return {
+    theme: stored.theme || DEFAULT_SETTINGS.theme,
+    matchHighlight: {
+      ...DEFAULT_SETTINGS.matchHighlight,
+      ...(stored.matchHighlight ?? {}),
+    },
+    currentHighlight: {
+      ...DEFAULT_SETTINGS.currentHighlight,
+      ...(stored.currentHighlight ?? {}),
+    },
+  };
+}
+
+/**
  * Reads settings from storage and merges them with defaults.
  *
  * This ensures the returned object is always complete, even if only
@@ -102,27 +118,7 @@ export function colorSettingToRgba(setting: ColorSetting): string {
 export async function getSettings(): Promise<UserSettings> {
   try {
     const res = await browser.storage.sync.get(STORAGE_KEY);
-    const stored: Partial<UserSettings> = res?.[STORAGE_KEY] ?? {};
-
-    // Deep merge to ensure all fields have values
-    return {
-      ...DEFAULT_SETTINGS,
-      ...stored,
-      theme: stored.theme || DEFAULT_SETTINGS.theme,
-      matchHighlight: {
-        ...DEFAULT_SETTINGS.matchHighlight,
-        ...(stored.matchHighlight ?? {}),
-      },
-      currentHighlight: {
-        ...DEFAULT_SETTINGS.currentHighlight,
-        ...(stored.currentHighlight ?? {}),
-      },
-      currentOutline: {
-        ...DEFAULT_SETTINGS.currentOutline,
-        ...(stored.currentOutline ?? {}),
-      },
-      showOutline: stored.showOutline ?? DEFAULT_SETTINGS.showOutline,
-    };
+    return normalizeSettings(res?.[STORAGE_KEY] ?? {});
   } catch (e) {
     console.error(
       "[ChineseFind] Error getting settings, returning defaults.",
@@ -139,7 +135,7 @@ export async function getSettings(): Promise<UserSettings> {
  * @returns The complete, updated settings object.
  *
  * @example
- * await updateSettings({ showOutline: false });
+ * await updateSettings({ theme: Theme.Dark });
  */
 export async function updateSettings(
   partial: Partial<UserSettings>,
@@ -167,8 +163,11 @@ export function subscribeToSettings(
     area: string,
   ) => {
     if (area === "sync" && changes[STORAGE_KEY]?.newValue) {
-      const next = changes[STORAGE_KEY].newValue as Partial<UserSettings>;
-      callback({ ...DEFAULT_SETTINGS, ...next });
+      callback(
+        normalizeSettings(
+          changes[STORAGE_KEY].newValue as Partial<UserSettings>,
+        ),
+      );
     }
   };
   browser.storage.onChanged.addListener(listener);

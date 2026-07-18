@@ -58,9 +58,18 @@ export function initSearchController(): void {
 
   initDomObserver();
 
-  const refresh = () => highlight.handleViewportChange(highlightContainer);
-  window.addEventListener("scroll", refresh, { passive: true, capture: true });
-  window.addEventListener("resize", refresh, { passive: true, capture: true });
+  // Overlay fallback only: engine-painted highlights track layout natively.
+  if (highlight.needsViewportTracking) {
+    const refresh = () => highlight.handleViewportChange(highlightContainer);
+    window.addEventListener("scroll", refresh, {
+      passive: true,
+      capture: true,
+    });
+    window.addEventListener("resize", refresh, {
+      passive: true,
+      capture: true,
+    });
+  }
 }
 
 // ============================================================================

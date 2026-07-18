@@ -55,9 +55,4 @@ export type UserSettings = {
   matchHighlight: ColorSetting;
   /** Highlight color for the currently selected result. */
   currentHighlight: ColorSetting;
-  /** Outline color for the currently selected result. */
-  currentOutline: ColorSetting;
-  /** Whether to show the outline for the current result. */
-  showOutline: boolean;
-
 };

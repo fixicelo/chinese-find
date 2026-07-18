@@ -1,7 +1,6 @@
 :root {
   --chinese-find-match-bg: rgba(255, 240, 0, 0.4);
   --chinese-find-current-bg: rgba(255, 150, 0, 0.6);
-  --chinese-find-current-outline: orange;
 }
 
 /* CSS Custom Highlight API path (no overlay elements needed) */
@@ -13,28 +12,14 @@
   background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6));
 }
 
-/* Outline overlay for the current match (::highlight cannot draw outlines) */
-.chinese-find-outline {
-  background: transparent;
-  box-shadow: 0 0 0 2px var(--chinese-find-current-outline);
-  border-radius: 3px;
-  pointer-events: none;
-}
-
-/* Overlay fallback path */
+/* Overlay fallback path (kept visually equivalent to ::highlight) */
 .chinese-find-highlight {
   background: var(--chinese-find-match-bg);
-  border-radius: 3px;
   pointer-events: none;
   position: relative;
   z-index: 9999;
-  transition:
-    background 0.15s ease,
-    box-shadow 0.15s ease;
 }
 
 .chinese-find-highlight.current {
   background: var(--chinese-find-current-bg);
-  box-shadow: 0 0 0 2px var(--chinese-find-current-outline);
-  border-radius: 3px;
 }

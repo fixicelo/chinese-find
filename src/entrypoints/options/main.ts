@@ -46,23 +46,6 @@ if (app) {
                 <span id="current-alpha-value" class="color-alpha-value"></span>
               </div>
             </div>
-            <div class="field-group">
-              <label for="outline-color">目前結果外框</label>
-              <div class="color-control">
-                <div class="color-picker-wrapper"><input type="color" id="outline-color" /></div>
-                <input type="range" id="outline-alpha" min="0" max="1" step="0.05" />
-                <span id="outline-alpha-value" class="color-alpha-value"></span>
-              </div>
-            </div>
-            <div class="field-group">
-                <div class="toggle-control">
-                    <label for="show-outline">顯示外框</label>
-                    <label class="switch">
-                        <input type="checkbox" id="show-outline">
-                        <span class="slider"></span>
-                    </label>
-                </div>
-            </div>
           </section>
           <section class="options-card">
             <h2 class="card-title">即時預覽</h2>
@@ -128,12 +111,6 @@ const dom = {
   currentAlphaValue: document.querySelector<HTMLSpanElement>(
     "#current-alpha-value",
   ),
-  outlineColor: document.querySelector<HTMLInputElement>("#outline-color"),
-  outlineAlpha: document.querySelector<HTMLInputElement>("#outline-alpha"),
-  outlineAlphaValue: document.querySelector<HTMLSpanElement>(
-    "#outline-alpha-value",
-  ),
-  showOutline: document.querySelector<HTMLInputElement>("#show-outline"),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
   saveStatus: document.getElementById("save-status"),
@@ -163,12 +140,6 @@ function hydrateUI(s: UserSettings) {
     dom.currentAlpha.value = s.currentHighlight.alpha.toString();
   if (dom.currentAlphaValue)
     dom.currentAlphaValue.textContent = formatAlpha(s.currentHighlight.alpha);
-  if (dom.outlineColor) dom.outlineColor.value = s.currentOutline.hex;
-  if (dom.outlineAlpha)
-    dom.outlineAlpha.value = s.currentOutline.alpha.toString();
-  if (dom.outlineAlphaValue)
-    dom.outlineAlphaValue.textContent = formatAlpha(s.currentOutline.alpha);
-  if (dom.showOutline) dom.showOutline.checked = s.showOutline;
   updatePreview(s);
 }
 
@@ -182,10 +153,6 @@ function updatePreview(s: UserSettings) {
     "--preview-current-bg",
     colorSettingToRgba(s.currentHighlight),
   );
-  const outlineColor = s.showOutline
-    ? colorSettingToRgba(s.currentOutline)
-    : "transparent";
-  dom.previewPane.style.setProperty("--preview-current-outline", outlineColor);
 }
 
 function applyTheme(theme: Theme) {
@@ -215,15 +182,6 @@ function setupListeners() {
         alpha: dom.currentAlpha.valueAsNumber,
       };
     }
-    if (dom.outlineColor && dom.outlineAlpha) {
-      newSettings.currentOutline = {
-        hex: dom.outlineColor.value,
-        alpha: dom.outlineAlpha.valueAsNumber,
-      };
-    }
-    if (dom.showOutline) {
-      newSettings.showOutline = dom.showOutline.checked;
-    }
     updatePreview({ ...(currentSettings || DEFAULT_SETTINGS), ...newSettings });
     debouncedSave(newSettings);
   };
@@ -243,9 +201,6 @@ function setupListeners() {
   dom.matchAlpha?.addEventListener("input", onColorChange);
   dom.currentColor?.addEventListener("input", onColorChange);
   dom.currentAlpha?.addEventListener("input", onColorChange);
-  dom.outlineColor?.addEventListener("input", onColorChange);
-  dom.outlineAlpha?.addEventListener("input", onColorChange);
-  dom.showOutline?.addEventListener("change", onColorChange);
 
   dom.resetAll?.addEventListener("click", () => {
     if (confirm("您確定要將所有設定重設為預設值嗎？")) {

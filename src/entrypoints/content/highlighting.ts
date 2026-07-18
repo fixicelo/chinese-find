@@ -1,16 +1,14 @@
 /**
  * @fileoverview Highlight rendering.
  *
- * Two rendering paths:
+ * Two rendering paths with equivalent functionality:
  *
  * 1. CSS Custom Highlight API (Chrome 105+, Firefox 140+, Safari 17.2+):
  *    Ranges are registered in `CSS.highlights` and painted by the engine.
- *    No overlay elements, no scroll/resize work, no layout reads. Only the
- *    optional outline of the current match still uses one small overlay,
- *    since `::highlight()` cannot draw outlines.
+ *    No overlay elements, no scroll/resize work, no layout reads.
  *
  * 2. Overlay fallback: absolutely-positioned divs, rebuilt on viewport
- *    changes (the pre-Highlight-API behaviour).
+ *    changes.
  *
  * All rendering is coalesced through a single requestAnimationFrame slot
  * that always paints the *latest* state, so rapid render requests can never
@@ -28,21 +26,25 @@ const CURRENT_HIGHLIGHT_NAME = "chinese-find-current";
 const supportsHighlightAPI =
   typeof CSS !== "undefined" && "highlights" in CSS;
 
+/**
+ * Whether highlights depend on viewport geometry (overlay fallback only).
+ * When false, scroll/resize listeners are unnecessary.
+ */
+export const needsViewportTracking = !supportsHighlightAPI;
+
 // ============================================================================
 // Module State (latest render inputs)
 // ============================================================================
 
 let lastMatches: Range[] = [];
 let lastCurrentIndex = -1;
-let outlineEnabled = false;
 
 // ============================================================================
 // Container & Settings
 // ============================================================================
 
 /**
- * Creates the overlay container element (outline layer in Highlight API
- * mode, full highlight layer in fallback mode).
+ * Creates the overlay container element (only used by the fallback path).
  * @returns The created container element.
  */
 export function initHighlightContainer(): HTMLDivElement {
@@ -52,10 +54,13 @@ export function initHighlightContainer(): HTMLDivElement {
 }
 
 /**
- * Appends the highlight container to the document body if it's not already there.
+ * Appends the highlight container to the document body if it's not already
+ * there. With the Highlight API the engine paints directly, so no overlay
+ * layer is ever mounted.
  * @param container The highlight container element.
  */
 export function mountHighlightContainer(container: HTMLElement): void {
+  if (supportsHighlightAPI) return;
   if (document.body && !document.body.contains(container)) {
     document.body.appendChild(container);
   }
@@ -76,16 +81,39 @@ export function applyHighlightSettings(settings: UserSettings): void {
     "--chinese-find-current-bg",
     colorSettingToRgba(settings.currentHighlight),
   );
-
-  outlineEnabled = settings.showOutline;
-  const outlineColor = settings.showOutline
-    ? colorSettingToRgba(settings.currentOutline)
-    : "transparent";
-  root.style.setProperty("--chinese-find-current-outline", outlineColor);
 }
 
 // ============================================================================
-// Geometry helpers (overlay rendering)
+// Highlight API path
+// ============================================================================
+
+/** Registers all matches with the CSS Custom Highlight API. */
+function updateHighlightRegistry(): void {
+  if (lastMatches.length === 0) {
+    CSS.highlights.delete(MATCH_HIGHLIGHT_NAME);
+    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+    return;
+  }
+
+  const matchHighlight = new Highlight();
+  const currentHighlight = new Highlight();
+  matchHighlight.priority = 1;
+  currentHighlight.priority = 2;
+
+  for (let i = 0; i < lastMatches.length; i++) {
+    if (i === lastCurrentIndex) {
+      currentHighlight.add(lastMatches[i]);
+    } else {
+      matchHighlight.add(lastMatches[i]);
+    }
+  }
+
+  CSS.highlights.set(MATCH_HIGHLIGHT_NAME, matchHighlight);
+  CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, currentHighlight);
+}
+
+// ============================================================================
+// Overlay fallback path
 // ============================================================================
 
 /**
@@ -164,46 +192,6 @@ function appendRangeOverlays(
   }
 }
 
-// ============================================================================
-// Render paths
-// ============================================================================
-
-/** Registers all matches with the CSS Custom Highlight API. */
-function updateHighlightRegistry(): void {
-  if (lastMatches.length === 0) {
-    CSS.highlights.delete(MATCH_HIGHLIGHT_NAME);
-    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
-    return;
-  }
-
-  const matchHighlight = new Highlight();
-  const currentHighlight = new Highlight();
-  matchHighlight.priority = 1;
-  currentHighlight.priority = 2;
-
-  for (let i = 0; i < lastMatches.length; i++) {
-    if (i === lastCurrentIndex) {
-      currentHighlight.add(lastMatches[i]);
-    } else {
-      matchHighlight.add(lastMatches[i]);
-    }
-  }
-
-  CSS.highlights.set(MATCH_HIGHLIGHT_NAME, matchHighlight);
-  CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, currentHighlight);
-}
-
-/** Draws the optional outline overlay for the current match (API path). */
-function renderOutlineOverlay(container: HTMLElement): void {
-  container.innerHTML = "";
-  if (!outlineEnabled) return;
-
-  const current = lastMatches[lastCurrentIndex];
-  if (!current) return;
-
-  appendRangeOverlays(current, "chinese-find-outline", container);
-}
-
 /** Full overlay rendering (fallback path). */
 function renderOverlays(container: HTMLElement): void {
   container.innerHTML = "";
@@ -221,12 +209,10 @@ function renderOverlays(container: HTMLElement): void {
 // ============================================================================
 
 let rafScheduled = false;
-let fullRenderNeeded = false;
 let pendingContainer: HTMLElement | null = null;
 
-function scheduleRender(container: HTMLElement, full: boolean): void {
+function scheduleRender(container: HTMLElement): void {
   pendingContainer = container;
-  fullRenderNeeded = fullRenderNeeded || full;
 
   if (rafScheduled) return;
   rafScheduled = true;
@@ -234,14 +220,11 @@ function scheduleRender(container: HTMLElement, full: boolean): void {
   requestAnimationFrame(() => {
     rafScheduled = false;
     const target = pendingContainer;
-    const full = fullRenderNeeded;
     pendingContainer = null;
-    fullRenderNeeded = false;
     if (!target) return;
 
     if (supportsHighlightAPI) {
-      if (full) updateHighlightRegistry();
-      renderOutlineOverlay(target);
+      updateHighlightRegistry();
     } else {
       renderOverlays(target);
     }
@@ -262,17 +245,16 @@ export function renderHighlights(
 ): void {
   lastMatches = matches;
   lastCurrentIndex = currentIndex;
-  scheduleRender(container, true);
+  scheduleRender(container);
 }
 
 /**
- * Repositions viewport-dependent overlays after scroll/resize. With the
- * Highlight API this is a no-op unless the current-match outline is shown;
- * the fallback path re-renders all overlay divs.
+ * Repositions overlays after scroll/resize (fallback path only; the engine
+ * repaints Highlight API ranges automatically).
  */
 export function handleViewportChange(container: HTMLElement): void {
-  if (supportsHighlightAPI && !outlineEnabled) return;
-  scheduleRender(container, false);
+  if (supportsHighlightAPI) return;
+  scheduleRender(container);
 }
 
 /**
