@@ -1,0 +1,248 @@
+/**
+ * @fileoverview Core search engine tests: variant-aware matching,
+ * cross-node blocks, shadow DOM traversal, multi-term search, offsets,
+ * caching, capping and cancellation.
+ */
+
+import { beforeEach, describe, expect, it } from "vitest";
+import {
+  MAX_MATCHES,
+  performSearch,
+  type SearchMatch,
+  type SearchOptions,
+} from "../src/entrypoints/content/dom-search";
+
+const defaultOptions: SearchOptions = {
+  matchCase: false,
+  useRegex: false,
+  exactMatch: false,
+};
+
+async function search(
+  keywords: string | string[],
+  options: Partial<SearchOptions> = {},
+): Promise<SearchMatch[]> {
+  return performSearch(Array.isArray(keywords) ? keywords : [keywords], {
+    ...defaultOptions,
+    ...options,
+  });
+}
+
+function texts(matches: SearchMatch[]): string[] {
+  return matches.map((m) => m.range.toString());
+}
+
+beforeEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("variant-aware matching", () => {
+  it("finds Traditional text with a Simplified keyword", async () => {
+    document.body.innerHTML = "<p>智慧中文搜尋</p>";
+    expect(texts(await search("搜寻"))).toEqual(["搜尋"]);
+  });
+
+  it("finds Simplified text with a Traditional keyword", async () => {
+    document.body.innerHTML = "<p>简体转换测试</p>";
+    expect(texts(await search("轉換"))).toEqual(["转换"]);
+  });
+
+  it("handles non-idempotent conversion chains (機→机→几)", async () => {
+    document.body.innerHTML = "<p>飛機起飛</p>";
+    expect(texts(await search("飞机"))).toEqual(["飛機"]);
+  });
+
+  it("matches case-insensitively by default", async () => {
+    document.body.innerHTML = "<p>Hello World</p>";
+    expect(texts(await search("hello"))).toEqual(["Hello"]);
+  });
+});
+
+describe("cross-node matching", () => {
+  it("matches across inline elements", async () => {
+    document.body.innerHTML = "<p>智慧<b>中</b>文</p>";
+    expect(texts(await search("慧中文"))).toEqual(["慧中文"]);
+  });
+
+  it("matches variants across inline boundaries", async () => {
+    document.body.innerHTML = "<p>繁<b>體</b>字</p>";
+    expect(texts(await search("繁体字"))).toEqual(["繁體字"]);
+  });
+
+  it("produces Ranges with correct text-node boundaries", async () => {
+    document.body.innerHTML = "<p>智慧<b>中</b>文</p>";
+    const [match] = await search("慧中文");
+    expect(match.range.startContainer.nodeType).toBe(Node.TEXT_NODE);
+    expect(match.range.startOffset).toBe(1);
+    expect(match.range.endContainer.textContent).toBe("文");
+    expect(match.range.endOffset).toBe(1);
+  });
+
+  it("keeps whitespace nodes between inline elements contiguous", async () => {
+    document.body.innerHTML = "<p>智<span>慧</span> <span>搜</span>尋</p>";
+    expect(texts(await search("慧 搜"))).toEqual(["慧 搜"]);
+  });
+});
+
+describe("block boundaries", () => {
+  it("does not match across block elements", async () => {
+    document.body.innerHTML = "<p>智慧</p><p>中文</p>";
+    expect(await search("慧中")).toEqual([]);
+  });
+
+  it("does not match across <br>", async () => {
+    document.body.innerHTML = "<p>智慧<br>中文</p>";
+    expect(await search("慧中")).toEqual([]);
+  });
+});
+
+describe("search options", () => {
+  it("respects matchCase", async () => {
+    document.body.innerHTML = "<p>Hello hello</p>";
+    expect(texts(await search("hello", { matchCase: true }))).toEqual([
+      "hello",
+    ]);
+  });
+
+  it("disables variant folding in exactMatch mode", async () => {
+    document.body.innerHTML = "<p>搜尋 搜寻</p>";
+    expect(texts(await search("搜寻", { exactMatch: true }))).toEqual([
+      "搜寻",
+    ]);
+  });
+
+  it("supports regex mode on concatenated block text", async () => {
+    document.body.innerHTML = "<p>編號 A12 與 B34</p>";
+    expect(texts(await search("[AB]\\d+", { useRegex: true }))).toEqual([
+      "A12",
+      "B34",
+    ]);
+  });
+});
+
+describe("offset safety", () => {
+  it("survives length-changing case folds (İ → i̇)", async () => {
+    document.body.innerHTML = "<p>İstanbul kebab</p>";
+    expect(texts(await search("kebab"))).toEqual(["kebab"]);
+  });
+});
+
+describe("skipped content", () => {
+  it("ignores script/style subtrees", async () => {
+    document.body.innerHTML = "<script>abc</script><p>abc</p>";
+    expect(texts(await search("abc"))).toEqual(["abc"]);
+  });
+
+  it("returns nothing for blank keywords", async () => {
+    document.body.innerHTML = "<p>abc</p>";
+    expect(await search("   ")).toEqual([]);
+  });
+});
+
+describe("fold cache", () => {
+  it("returns identical results across repeated searches", async () => {
+    document.body.innerHTML = "<p>繁體字與简体字混排，繁體字again</p>";
+    const first = texts(await search("繁体字"));
+    const second = texts(await search("繁体字"));
+    expect(first).toEqual(["繁體字", "繁體字"]);
+    expect(second).toEqual(first);
+    expect(texts(await search("簡體字"))).toEqual(["简体字"]);
+  });
+});
+
+describe("limits and cancellation", () => {
+  it("caps results at MAX_MATCHES", async () => {
+    document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES + 500)}</p>`;
+    const matches = await search("x");
+    expect(matches.length).toBe(MAX_MATCHES);
+  });
+
+  it("stops early when cancelled", async () => {
+    document.body.innerHTML = Array.from(
+      { length: 2000 },
+      (_, i) => `<p>段落${i} 智慧搜尋內容測試</p>`,
+    ).join("");
+    const matches = await performSearch(["搜尋"], defaultOptions, () => true);
+    expect(matches.length).toBeLessThan(2000);
+  });
+});
+
+describe("shadow DOM", () => {
+  it("finds variant text inside an open shadow root", async () => {
+    document.body.innerHTML = "<div id='host'></div>";
+    const shadow = document
+      .getElementById("host")!
+      .attachShadow({ mode: "open" });
+    shadow.innerHTML = "<p>影子裡的繁體字內容</p>";
+    expect(texts(await search("繁体字"))).toEqual(["繁體字"]);
+  });
+
+  it("descends into nested shadow roots", async () => {
+    document.body.innerHTML = "<div id='outer'></div>";
+    const outer = document
+      .getElementById("outer")!
+      .attachShadow({ mode: "open" });
+    outer.innerHTML = "<div id='inner'></div>";
+    const inner = outer
+      .getElementById("inner")!
+      .attachShadow({ mode: "open" });
+    inner.innerHTML = "<span>深層搜尋目標</span>";
+    expect(texts(await search("搜寻目标"))).toEqual(["搜尋目標"]);
+  });
+
+  it("treats shadow boundaries as block breaks", async () => {
+    document.body.innerHTML = "<p>前綴<span id='host'></span>後綴</p>";
+    const shadow = document
+      .getElementById("host")!
+      .attachShadow({ mode: "open" });
+    shadow.innerHTML = "中段";
+    expect(await search("前綴中段")).toEqual([]);
+    expect(await search("中段後綴")).toEqual([]);
+    expect((await search("中段")).length).toBe(1);
+    expect((await search("前綴")).length).toBe(1);
+  });
+
+  it("reports discovered shadow roots", async () => {
+    document.body.innerHTML = "<div id='a'></div><div id='b'></div>";
+    document.getElementById("a")!.attachShadow({ mode: "open" }).innerHTML =
+      "<p>甲內容</p>";
+    document.getElementById("b")!.attachShadow({ mode: "open" }).innerHTML =
+      "<p>乙內容</p>";
+    const roots = new Set<ShadowRoot>();
+    await performSearch(
+      ["內容"],
+      defaultOptions,
+      () => false,
+      (root) => roots.add(root),
+    );
+    expect(roots.size).toBe(2);
+  });
+});
+
+describe("multi-term search", () => {
+  it("tags matches with their term index in document order", async () => {
+    document.body.innerHTML = "<p>看繁體也看简体還有English</p>";
+    const matches = await search(["繁体", "簡體", "english"]);
+    expect(texts(matches)).toEqual(["繁體", "简体", "English"]);
+    expect(matches.map((m) => m.term)).toEqual([0, 1, 2]);
+  });
+
+  it("interleaves terms by document position", async () => {
+    document.body.innerHTML = "<p>甲乙甲乙甲</p>";
+    const matches = await search(["甲", "乙"]);
+    expect(matches.map((m) => `${m.range.toString()}${m.term}`)).toEqual([
+      "甲0",
+      "乙1",
+      "甲0",
+      "乙1",
+      "甲0",
+    ]);
+  });
+
+  it("drops duplicate and empty terms", async () => {
+    document.body.innerHTML = "<p>甲甲</p>";
+    const matches = await search(["甲", "甲", "  ", ""]);
+    expect(matches.length).toBe(2);
+    expect(matches.every((m) => m.term === 0)).toBe(true);
+  });
+});
