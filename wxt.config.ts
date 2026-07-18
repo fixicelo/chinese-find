@@ -40,13 +40,17 @@ export default defineConfig({
       },
     },
     commands: {
-      _execute_action: {
-        suggested_key: {
-          default: "Ctrl+Shift+F",
-          mac: "MacCtrl+Shift+F",
+      // MV2 (Firefox build) uses the legacy reserved name; _execute_action
+      // is only recognized by MV3. With the wrong name the shortcut simply
+      // never fires.
+      [manifestVersion === 2 ? "_execute_browser_action" : "_execute_action"]:
+        {
+          suggested_key: {
+            default: "Ctrl+Shift+F",
+            mac: "MacCtrl+Shift+F",
+          },
+          description: "Open the extension popup",
         },
-        description: "Open the extension popup",
-      },
     },
     // Content scripts fetch the conversion tables on demand.
     web_accessible_resources:
