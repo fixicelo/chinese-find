@@ -4,7 +4,7 @@ import {
   Theme,
 } from "../../shared/settings-logic";
 import { debounce } from "../../shared/utils";
-import { converters, ensureConverters } from "../../shared/converter-logic";
+import { converters, ensureConverter } from "../../shared/converter-logic";
 import "./style.css";
 
 // ============================================================================
@@ -145,8 +145,9 @@ function hideCounter(): void {
 async function convertInputText(
   target: "simplified" | "traditional",
 ): Promise<void> {
-  await ensureConverters();
-  const converter = target === "simplified" ? converters.s : converters.t;
+  const key = target === "simplified" ? "s" : "t";
+  await ensureConverter(key);
+  const converter = converters[key];
   if (!converter || !input || !input.value) return;
 
   try {
@@ -220,8 +221,6 @@ async function main(): Promise<void> {
     input.focus();
     input.select();
   }
-
-  void ensureConverters();
 }
 
 function showWarningBanner(): void {

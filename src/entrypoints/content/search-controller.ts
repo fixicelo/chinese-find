@@ -28,7 +28,6 @@ let searchGeneration = 0;
 
 const options: SearchOptions = {
   matchCase: false,
-  wholeWord: false,
   useRegex: false,
   exactMatch: false,
 };

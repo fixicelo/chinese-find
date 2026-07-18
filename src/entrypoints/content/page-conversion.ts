@@ -3,7 +3,7 @@
  * between Traditional and Simplified Chinese.
  */
 
-import { converters, ensureConverters } from "../../shared/converter-logic";
+import { converters, ensureConverter } from "../../shared/converter-logic";
 
 /**
  * Converts all text nodes in the document body to either Simplified or Traditional Chinese.
@@ -20,9 +20,10 @@ import { converters, ensureConverters } from "../../shared/converter-logic";
 export async function convertPage(
   target: "simplified" | "traditional",
 ): Promise<void> {
-  await ensureConverters();
+  const key = target === "simplified" ? "s" : "t";
+  await ensureConverter(key);
 
-  const converter = target === "simplified" ? converters.s : converters.t;
+  const converter = converters[key];
   if (!converter) {
     console.error("[ChineseFind] Converter not available");
     return;

@@ -37,8 +37,18 @@ export class CharConverter {
 
 export type ConverterInstance = CharConverter;
 
+/** Short keys for the two conversion directions. */
+export type ConverterKey = "s" | "t";
+
+const TABLE_FOR_KEY: Record<ConverterKey, ConversionTarget> = {
+  s: "v2s",
+  t: "v2t",
+};
+
 /**
- * Lazily-initialized converter instances.
+ * Lazily-initialized converter instances. Each table (~150 KB JSON) is
+ * loaded independently on first use: searching only needs `s`, page/input
+ * conversion needs one direction at a time.
  */
 export const converters: {
   /** Converts to Simplified Chinese */
@@ -47,8 +57,11 @@ export const converters: {
   t: CharConverter | null;
 } = { s: null, t: null };
 
-/** A promise that resolves when converters are initialized, ensuring it only runs once. */
-let convertersPromise: Promise<void> | null = null;
+/** In-flight loads, ensuring each table is only fetched once. */
+const pendingLoads: Record<ConverterKey, Promise<void> | null> = {
+  s: null,
+  t: null,
+};
 
 async function loadMapping(target: ConversionTarget): Promise<MappingTable> {
   // The tables are injected via the `build:publicAssets` hook, so they are
@@ -65,26 +78,24 @@ async function loadMapping(target: ConversionTarget): Promise<MappingTable> {
 }
 
 /**
- * Ensures the character converters are initialized and ready to use.
- * Uses a singleton pattern to only initialize once; failed loads may retry.
+ * Ensures a single converter is initialized and ready to use.
+ * Loads are deduplicated; failed loads may retry on the next call.
  */
-export function ensureConverters(): Promise<void> {
-  if (converters.s && converters.t) return Promise.resolve();
-  if (convertersPromise) return convertersPromise;
+export function ensureConverter(key: ConverterKey): Promise<void> {
+  if (converters[key]) return Promise.resolve();
+  const inFlight = pendingLoads[key];
+  if (inFlight) return inFlight;
 
-  convertersPromise = (async () => {
+  const load = (async () => {
     try {
-      const [v2s, v2t] = await Promise.all([
-        loadMapping("v2s"),
-        loadMapping("v2t"),
-      ]);
-      converters.s = new CharConverter(v2s);
-      converters.t = new CharConverter(v2t);
+      converters[key] = new CharConverter(
+        await loadMapping(TABLE_FOR_KEY[key]),
+      );
     } catch (e) {
-      convertersPromise = null;
-      console.error("[ChineseFind] Failed to load char converters", e);
+      pendingLoads[key] = null;
+      console.error(`[ChineseFind] Failed to load ${key} converter`, e);
     }
   })();
-
-  return convertersPromise;
+  pendingLoads[key] = load;
+  return load;
 }

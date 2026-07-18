@@ -17,11 +17,15 @@
  * supports cancellation, and stops at MAX_MATCHES.
  */
 
-import { converters, ensureConverters } from "../../shared/converter-logic";
+import { converters, ensureConverter } from "../../shared/converter-logic";
 
+/**
+ * Engine-level search options. Only the variant-aware default is currently
+ * exposed in the popup UI; the flags below are kept for the tested engine
+ * capabilities they enable.
+ */
 export type SearchOptions = {
   matchCase: boolean;
-  wholeWord: boolean;
   useRegex: boolean;
   exactMatch: boolean;
 };
@@ -195,13 +199,15 @@ function normalizeChar(char: string): string {
   const cached = charNormCache.get(char);
   if (cached !== undefined) return cached;
 
+  // Without tables, fall back to identity but do NOT cache it, so a later
+  // successful table load isn't shadowed by stale identity entries.
+  if (!converters.s) return char;
+
   let result = char;
-  if (converters.s) {
-    for (let i = 0; i < 3; i++) {
-      const next = converters.s.convert(result);
-      if (next === result) break;
-      result = next;
-    }
+  for (let i = 0; i < 3; i++) {
+    const next = converters.s.convert(result);
+    if (next === result) break;
+    result = next;
   }
   charNormCache.set(char, result);
   return result;
@@ -246,6 +252,46 @@ function buildSearchable(
   }
 
   return { text, map };
+}
+
+/**
+ * Memoized fold results keyed by mode + source text. Typing re-searches an
+ * unchanged DOM on every keystroke; with this cache each keystroke only pays
+ * for `indexOf`, not for re-folding the whole page. Entries are pure
+ * functions of their key, so no invalidation is needed; LRU bounds memory.
+ */
+const MAX_FOLD_CACHE_ENTRIES = 1000;
+/** Very large blocks are folded on the fly instead of cached. */
+const MAX_FOLD_CACHE_TEXT_LENGTH = 20000;
+const foldCache = new Map<string, Searchable>();
+
+function getSearchable(
+  original: string,
+  options: { matchCase: boolean; normalize: boolean },
+): Searchable {
+  const cacheable =
+    original.length <= MAX_FOLD_CACHE_TEXT_LENGTH &&
+    // Results produced without tables must not be cached under a
+    // "normalized" key (see normalizeChar).
+    (!options.normalize || converters.s !== null);
+  if (!cacheable) return buildSearchable(original, options);
+
+  const key = `${options.matchCase ? "c" : "-"}${options.normalize ? "n" : "-"}:${original}`;
+  const hit = foldCache.get(key);
+  if (hit !== undefined) {
+    // Refresh LRU position.
+    foldCache.delete(key);
+    foldCache.set(key, hit);
+    return hit;
+  }
+
+  const result = buildSearchable(original, options);
+  foldCache.set(key, result);
+  if (foldCache.size > MAX_FOLD_CACHE_ENTRIES) {
+    const oldest = foldCache.keys().next().value;
+    if (oldest !== undefined) foldCache.delete(oldest);
+  }
+  return result;
 }
 
 /**
@@ -342,7 +388,7 @@ function searchBlockWithKeyword(
   options: { matchCase: boolean; normalize: boolean },
   matches: Range[],
 ): void {
-  const { text, map } = buildSearchable(block.text, options);
+  const { text, map } = getSearchable(block.text, options);
   if (text.length < keyword.length) return;
 
   let index = text.indexOf(keyword);
@@ -383,7 +429,7 @@ export async function performSearch(
 
   const normalize = !options.useRegex && !options.exactMatch;
   if (normalize) {
-    await ensureConverters();
+    await ensureConverter("s");
     if (isCancelled()) return [];
   }
 
