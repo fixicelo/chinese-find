@@ -58,8 +58,7 @@ export function initSearchController(): void {
 
   initDomObserver();
 
-  const refresh = () =>
-    highlight.renderHighlights(highlightContainer, matches, currentIndex);
+  const refresh = () => highlight.handleViewportChange(highlightContainer);
   window.addEventListener("scroll", refresh, { passive: true, capture: true });
   window.addEventListener("resize", refresh, { passive: true, capture: true });
 }

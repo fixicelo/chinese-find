@@ -4,6 +4,24 @@
   --chinese-find-current-outline: orange;
 }
 
+/* CSS Custom Highlight API path (no overlay elements needed) */
+::highlight(chinese-find-match) {
+  background-color: var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4));
+}
+
+::highlight(chinese-find-current) {
+  background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6));
+}
+
+/* Outline overlay for the current match (::highlight cannot draw outlines) */
+.chinese-find-outline {
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--chinese-find-current-outline);
+  border-radius: 3px;
+  pointer-events: none;
+}
+
+/* Overlay fallback path */
 .chinese-find-highlight {
   background: var(--chinese-find-match-bg);
   border-radius: 3px;
