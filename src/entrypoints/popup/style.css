@@ -54,7 +54,7 @@ html.theme-dark {
   background-color: #fff3cd;
   color: #856404;
   padding: 0.5rem 0.75rem;
-  margin-bottom: 1rem;
+  margin-bottom: 10px;
   border-radius: 0.375rem;
   font-size: 0.875rem;
   display: none;
@@ -112,40 +112,16 @@ body {
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--fg-default);
-  width: 420px;
+  width: 392px;
 }
 
 .popup-shell {
-  padding: 16px;
-}
-
-.popup-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.title-group {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.title-group img {
-  width: 20px;
-  height: 20px;
-}
-
-.popup-title {
-  font-size: 14px;
-  font-weight: 600;
-  margin: 0;
+  padding: 12px;
 }
 
 .search-bar {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 
@@ -249,16 +225,11 @@ html.theme-dark .input-action-btn:hover {
   color: var(--fg-default);
 }
 
-.divider {
-  height: 1px;
-  background: var(--border);
-  margin: 16px 0;
-}
-
 .actions-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 8px;
+  margin-top: 10px;
 }
 
 .button {
@@ -268,10 +239,10 @@ html.theme-dark .input-action-btn:hover {
   gap: 0.5rem;
   border: 1px solid transparent;
   border-radius: 0.5rem;
-  padding: 0.5rem 1rem;
+  padding: 0.4rem 0.75rem;
   cursor: pointer;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 13px;
   transition: all 0.15s ease-in-out;
   -webkit-user-select: none;
   user-select: none;
@@ -302,12 +273,18 @@ html.theme-dark .input-action-btn:hover {
 
 .button.icon-button {
   padding: 0;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
   background: none;
   border: none;
   color: var(--fg-muted);
-  border-radius: 50%;
+  border-radius: 8px;
+}
+
+.button.icon-button svg {
+  width: 18px;
+  height: 18px;
 }
 
 .button.icon-button:hover {
