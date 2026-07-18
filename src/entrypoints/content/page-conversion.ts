@@ -13,7 +13,7 @@ import { converters, ensureConverters } from "../../shared/converter-logic";
  * @remarks
  * This function will skip converting text within the following elements to avoid
  * breaking functionality or displaying code incorrectly:
- * - The extension's own UI (`#chinese-find-root`)
+ * - The extension's highlight container (`#chinese-find-highlight-container`)
  * - `<script>`, `<style>`, `<noscript>`
  * - `<textarea>`, `<code>`, `<pre>`
  */
@@ -35,7 +35,7 @@ export async function convertPage(
     {
       acceptNode: (node) =>
         !node.parentElement?.closest(
-          "#chinese-find-root, script, style, noscript, textarea, code, pre",
+          "#chinese-find-highlight-container, script, style, noscript, textarea, code, pre",
         )
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_REJECT,

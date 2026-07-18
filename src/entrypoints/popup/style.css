@@ -109,7 +109,7 @@ body {
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--fg-default);
-  width: 320px;
+  width: 420px;
 }
 
 .popup-shell {
@@ -140,15 +140,22 @@ body {
   margin: 0;
 }
 
+.search-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 .input-wrapper {
   position: relative;
   display: flex;
   align-items: center;
+  flex: 1;
 }
 
 #popup-query {
   width: 100%;
-  padding: 8px 12px;
+  padding: 8px 180px 8px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--bg);
@@ -156,9 +163,65 @@ body {
   font-size: 14px;
 }
 
-.search-icon-text {
-  font-size: 16px;
+.input-actions {
+  position: absolute;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.input-action-btn {
+  background: rgba(0, 0, 0, 0.05);
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
   font-weight: 600;
+  color: var(--fg-muted);
+  padding: 0;
+  line-height: 1;
+  transition: all 0.2s ease;
+}
+
+.input-action-btn:hover {
+  background: rgba(0, 0, 0, 0.1);
+  color: var(--fg-default);
+}
+
+.input-counter {
+  font-size: 12px;
+  color: var(--fg-muted);
+  margin-right: 4px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.input-nav {
+  display: flex;
+  gap: 2px;
+}
+
+.input-divider {
+  width: 1px;
+  height: 16px;
+  background: var(--border);
+  margin: 0 4px;
+}
+
+html.theme-dark .input-action-btn {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--fg-muted);
+}
+
+html.theme-dark .input-action-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+  color: var(--fg-default);
 }
 
 .divider {
@@ -185,6 +248,7 @@ body {
   font-weight: 600;
   font-size: 14px;
   transition: all 0.15s ease-in-out;
+  -webkit-user-select: none;
   user-select: none;
 }
 
@@ -211,22 +275,6 @@ body {
 
 .button.icon-button:hover {
   background: color-mix(in srgb, currentColor 15%, transparent);
-}
-
-#popup-search {
-  position: absolute;
-  right: 6px;
-  top: 6px;
-  bottom: 6px;
-  height: auto;
-  width: 44px;
-  padding: 0;
-  border-radius: 0.375rem;
-  background: var(--brand-color);
-  color: #fff;
-}
-#popup-search:hover {
-  background: color-mix(in srgb, var(--brand-color) 90%, black);
 }
 
 .sr-only {

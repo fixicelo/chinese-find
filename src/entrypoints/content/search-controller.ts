@@ -1,0 +1,263 @@
+/**
+ * @fileoverview Headless search controller for the content script.
+ *
+ * This module manages the search state (matches, currentIndex, keyword),
+ * coordinates the DOM search and highlighting modules, and exposes
+ * functions that can be called via the messaging system from the popup.
+ */
+
+import {
+  getSettings,
+  subscribeToSettings,
+} from "../../shared/settings-logic";
+import { debounce } from "../../shared/utils";
+import { performSearch, type SearchOptions } from "./dom-search";
+import * as highlight from "./highlighting";
+import { mountHighlightContainer } from "./highlighting";
+
+// ============================================================================
+// Module State
+// ============================================================================
+
+let highlightContainer: HTMLElement;
+
+let matches: Range[] = [];
+let currentIndex = -1;
+let currentKeyword = "";
+let searchGeneration = 0;
+
+const options: SearchOptions = {
+  matchCase: false,
+  wholeWord: false,
+  useRegex: false,
+  exactMatch: false,
+};
+
+let domObserver: MutationObserver | null = null;
+const debouncedObserverSearch = debounce(() => {
+  if (currentKeyword) {
+    void runSearch(true);
+  }
+}, 500);
+
+// ============================================================================
+// Initialization
+// ============================================================================
+
+export function initSearchController(): void {
+  highlightContainer = highlight.initHighlightContainer();
+
+  void getSettings().then((settings) => {
+    highlight.applyHighlightSettings(settings);
+  });
+
+  subscribeToSettings((settings) => {
+    highlight.applyHighlightSettings(settings);
+    highlight.renderHighlights(highlightContainer, matches, currentIndex);
+  });
+
+  initDomObserver();
+
+  const refresh = () =>
+    highlight.renderHighlights(highlightContainer, matches, currentIndex);
+  window.addEventListener("scroll", refresh, { passive: true, capture: true });
+  window.addEventListener("resize", refresh, { passive: true, capture: true });
+}
+
+// ============================================================================
+// Public API (called via messaging from the popup)
+// ============================================================================
+
+/**
+ * Applies a search keyword, performing a fresh search and highlighting results.
+ * Skips re-searching if the keyword hasn't changed (the DOM observer handles
+ * page-content changes separately).
+ */
+export async function applySearchKeyword(
+  keyword: string,
+): Promise<{ count: number; index: number }> {
+  if (!keyword.trim()) {
+    clearSearch();
+    return { count: 0, index: -1 };
+  }
+
+  // Same keyword — return current state without re-searching.
+  if (keyword === currentKeyword && matches.length > 0) {
+    return { count: matches.length, index: currentIndex };
+  }
+
+  currentKeyword = keyword;
+  await runSearch(false);
+  return { count: matches.length, index: currentIndex };
+}
+
+/**
+ * Navigates to the next/previous match.
+ */
+export function navigateMatches(
+  step: number,
+): { count: number; index: number } {
+  navigate(step);
+  return { count: matches.length, index: currentIndex };
+}
+
+/**
+ * Returns the current search state for the popup to restore on open.
+ */
+export function getSearchState(): {
+  keyword: string;
+  count: number;
+  index: number;
+} {
+  return {
+    keyword: currentKeyword,
+    count: matches.length,
+    index: currentIndex,
+  };
+}
+
+/**
+ * Re-runs the current search against the updated DOM. Used after operations
+ * that rewrite text nodes in place (e.g. page conversion), which collapse the
+ * previously stored Ranges and would otherwise leave stale, invisible
+ * highlights.
+ */
+export async function refreshSearch(): Promise<{
+  count: number;
+  index: number;
+}> {
+  if (currentKeyword) {
+    await runSearch(true);
+  }
+  return { count: matches.length, index: currentIndex };
+}
+
+/**
+ * Clears all highlights and resets search state.
+ */
+export function clearSearch(): void {
+  currentKeyword = "";
+  highlight.clearAllHighlights(highlightContainer, () => {
+    matches = [];
+    currentIndex = -1;
+  });
+  stopDomObserver();
+}
+
+// ============================================================================
+// Search Logic
+// ============================================================================
+
+async function runSearch(isAutomatic = false): Promise<void> {
+  if (!document.body) return;
+
+  mountHighlightContainer(highlightContainer);
+
+  const oldCurrentRange =
+    currentIndex >= 0 && currentIndex < matches.length
+      ? matches[currentIndex]
+      : null;
+  const oldCurrentIndex = currentIndex;
+
+  highlight.clearAllHighlights(highlightContainer, () => {
+    matches = [];
+    currentIndex = -1;
+  });
+
+  const keyword = currentKeyword;
+  if (!keyword.trim()) return;
+
+  const generation = ++searchGeneration;
+  const newMatches = await performSearch(keyword, options);
+
+  if (generation !== searchGeneration) return;
+
+  matches = newMatches;
+  if (matches.length > 0) {
+    if (isAutomatic) {
+      let newIndex = -1;
+      if (oldCurrentRange) {
+        newIndex = matches.findIndex(
+          (newRange) =>
+            newRange.startContainer === oldCurrentRange.startContainer &&
+            newRange.endContainer === oldCurrentRange.endContainer &&
+            newRange.startOffset === oldCurrentRange.startOffset &&
+            newRange.endOffset === oldCurrentRange.endOffset,
+        );
+      }
+      // Fall back to the previous numeric position (e.g. after a page
+      // conversion the old Ranges are gone but the match order is preserved).
+      if (
+        newIndex === -1 &&
+        oldCurrentIndex > 0 &&
+        oldCurrentIndex < matches.length
+      ) {
+        newIndex = oldCurrentIndex;
+      }
+      currentIndex = newIndex !== -1 ? newIndex : 0;
+      highlight.renderHighlights(highlightContainer, matches, currentIndex);
+    } else {
+      navigate(0);
+    }
+    startDomObserver();
+  } else {
+    stopDomObserver();
+  }
+}
+
+// ============================================================================
+// DOM Mutation Observation
+// ============================================================================
+
+function initDomObserver(): void {
+  domObserver = new MutationObserver((mutations) => {
+    for (const mutation of mutations) {
+      if (highlightContainer.contains(mutation.target as Node)) {
+        continue;
+      }
+      if (
+        mutation.type === "childList" ||
+        mutation.type === "characterData"
+      ) {
+        debouncedObserverSearch();
+        return;
+      }
+    }
+  });
+}
+
+function startDomObserver(): void {
+  if (document.body) {
+    domObserver?.observe(document.body, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  }
+}
+
+function stopDomObserver(): void {
+  domObserver?.disconnect();
+}
+
+// ============================================================================
+// Navigation
+// ============================================================================
+
+function navigate(step: number): void {
+  if (matches.length === 0) return;
+
+  currentIndex =
+    step === 0 ? 0 : (currentIndex + step + matches.length) % matches.length;
+
+  highlight.renderHighlights(highlightContainer, matches, currentIndex);
+
+  try {
+    matches[currentIndex]?.startContainer.parentElement?.scrollIntoView({
+      block: "center",
+      behavior: "auto",
+    });
+  } catch {
+    /* Range may be invalid */
+  }
+}

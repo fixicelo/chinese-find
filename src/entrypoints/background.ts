@@ -62,6 +62,11 @@ export default defineBackground(() => {
           menu: Menu.SearchSelection,
           text: selectionText,
         });
+        try {
+          await browser.action.openPopup();
+        } catch {
+          // openPopup may not be supported in all browsers
+        }
       }
     }
   });

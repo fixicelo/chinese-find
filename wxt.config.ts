@@ -25,6 +25,15 @@ export default defineConfig({
         },
       },
     },
+    commands: {
+      _execute_action: {
+        suggested_key: {
+          default: "Ctrl+Shift+F",
+          mac: "MacCtrl+Shift+F",
+        },
+        description: "Open the extension popup",
+      },
+    },
     // modules: ["@wxt-dev/auto-icons"],
   },
 });

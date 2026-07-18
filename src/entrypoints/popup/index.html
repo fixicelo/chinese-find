@@ -28,11 +28,20 @@
 
         <form id="popup-form" class="popup-form">
           <label class="sr-only" for="popup-query">輸入關鍵字</label>
-          <div class="input-wrapper">
-            <input id="popup-query" type="text" placeholder="輸入關鍵字…" autocomplete="off" spellcheck="false">
-            <button type="submit" class="button primary icon-button" id="popup-search" title="搜尋">
-              <span class="search-icon-text">搜</span>
-            </button>
+          <div class="search-bar">
+            <div class="input-wrapper">
+              <input id="popup-query" type="text" placeholder="輸入關鍵字…" autocomplete="off" spellcheck="false">
+              <div class="input-actions">
+                <div id="popup-counter" class="input-counter" hidden>0/0</div>
+                <div class="input-nav">
+                  <button type="button" id="popup-prev" class="input-action-btn" title="上一個">↑</button>
+                  <button type="button" id="popup-next" class="input-action-btn" title="下一個">↓</button>
+                </div>
+                <div class="input-divider"></div>
+                <button type="button" id="popup-input-convert-trad" class="input-action-btn" title="轉為繁體">繁</button>
+                <button type="button" id="popup-input-convert-simp" class="input-action-btn" title="转为简体">简</button>
+              </div>
+            </div>
           </div>
         </form>
 

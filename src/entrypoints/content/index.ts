@@ -1,14 +1,13 @@
 /**
  * @fileoverview Content Script Entry Point
  *
- * This script is injected into all web pages. Its sole responsibility is to
- * initialize all the controller modules that make the extension work.
+ * This script is injected into all web pages. It initializes the messaging
+ * and search controller modules. The search UI lives in the popup;
+ * this script only manages highlighting and responds to messages.
  */
 import "./style.css";
-import { bindHotkeys, initializeHotkeyController } from "./hotkey-controller";
 import { registerMessaging } from "./messaging-controller";
-import { mountPanel } from "./panel-controller";
-import { initSearchPanel } from "./search-panel";
+import { initSearchController } from "./search-controller";
 
 declare global {
   interface Window {
@@ -27,16 +26,10 @@ export default defineContentScript({
     if (window.chineseFindInjected) return;
     window.chineseFindInjected = true;
 
-    // 2. Initialize modules that don't depend on the DOM body.
+    // 2. Initialize modules.
     registerMessaging();
-    const initHotkeys = async () => {
-      await initializeHotkeyController();
-      bindHotkeys();
-    };
-    void initHotkeys();
 
-    // 3. Mount UI and initialize the panel logic.
-    const panelRoot = mountPanel();
-    initSearchPanel(panelRoot);
+    // 3. Initialize the headless search controller (highlighting only, no UI).
+    initSearchController();
   },
 });

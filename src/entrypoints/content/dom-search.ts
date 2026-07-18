@@ -20,6 +20,37 @@ export type SearchOptions = {
 };
 
 /**
+ * Normalizes text by repeatedly applying the v2s converter until the output
+ * stabilises (fixed point). This is necessary because the converter data has
+ * non-idempotent chains (e.g. 機→机→几), so a single pass would leave the
+ * keyword and page text in different states.
+ */
+async function normalizeToFixedPoint(text: string): Promise<string> {
+  if (!converters.s) return text;
+  let result = text;
+  for (let i = 0; i < 3; i++) {
+    const next = await converters.s.convert(result);
+    if (next === result) break;
+    result = next;
+  }
+  return result;
+}
+
+/**
+ * Normalizes a single character to its fixed-point form and returns it.
+ */
+async function normalizeCharToFixedPoint(char: string): Promise<string> {
+  if (!converters.s) return char;
+  let result = char;
+  for (let i = 0; i < 3; i++) {
+    const next = await converters.s.convert(result);
+    if (next === result) break;
+    result = next;
+  }
+  return result;
+}
+
+/**
  * Normalizes a text node's content and creates a source map to track character
  * indices back to the original text. This is crucial for creating accurate
  * DOM Ranges from matches found in the normalized string.
@@ -35,16 +66,15 @@ async function getNormalizedTextAndMap(
     return { normalizedText: originalText, sourceMap };
   }
 
-  const normalizedText = await converters.s.convert(originalText);
+  const normalizedText = await normalizeToFixedPoint(originalText);
 
   const sourceMap: number[] = new Array(normalizedText.length).fill(-1);
   let originalCodeUnitIndex = 0;
   let normalizedCodeUnitIndex = 0;
 
-  const originalCharacters = Array.from(originalText); // Re-insert declaration
-  // ...
+  const originalCharacters = Array.from(originalText);
   for (const originalChar of originalCharacters) {
-    const convertedChar = await converters.s.convert(originalChar);
+    const convertedChar = await normalizeCharToFixedPoint(originalChar);
 
     // For each code unit in the convertedChar, map it back to the originalCodeUnitIndex
     for (let i = 0; i < convertedChar.length; i++) {
@@ -125,7 +155,7 @@ async function collectMatches(
   if (!converters.s) return [];
 
   converters.s.setMode("one2one");
-  const normalizedKeyword = await converters.s.convert(
+  const normalizedKeyword = await normalizeToFixedPoint(
     options.matchCase ? keyword : keyword.toLowerCase(),
   );
   if (!normalizedKeyword) return [];
@@ -186,8 +216,7 @@ export async function performSearch(
     NodeFilter.SHOW_TEXT,
     {
       acceptNode: (node) =>
-        // Ignore text nodes within our own UI or nodes that are empty.
-        !node.parentElement?.closest("#chinese-find-root") &&
+        !node.parentElement?.closest("#chinese-find-highlight-container") &&
         node.textContent?.trim()
           ? NodeFilter.FILTER_ACCEPT
           : NodeFilter.FILTER_REJECT,

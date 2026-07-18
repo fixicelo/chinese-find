@@ -1,50 +1,96 @@
 import { Menu, Target } from "~/types/messaging";
 import { convertPage } from "./page-conversion";
-import { togglePanel } from "./panel-controller";
-import { applySearchKeyword } from "./search-panel";
+import {
+  applySearchKeyword,
+  clearSearch,
+  getSearchState,
+  navigateMatches,
+  refreshSearch,
+} from "./search-controller";
 
 /**
- * Registers a listener for messages from other parts of the extension (e.g., popup, background).
+ * Registers listeners for messages from other parts of the extension.
+ *
+ * - `onMessage` handles one-shot messages from the background script
+ *   (context menu, PING, etc.).
+ * - `onConnect` handles the popup port for bidirectional communication.
+ *   When the popup disconnects (closes), highlights are cleared.
  */
 export function registerMessaging(): void {
-  browser.runtime.onMessage.addListener(async (message) => {
+  // ------------------------------------------------------------------
+  // One-shot messages (background → content script)
+  // ------------------------------------------------------------------
+  browser.runtime.onMessage.addListener((message) => {
     if (typeof message !== "object" || !message) return;
 
     if (message.menu === Menu.ConvertPage) {
       if (message.target === Target.Traditional) {
-        convertPage(Target.Traditional);
+        return convertPage(Target.Traditional).then(refreshSearch);
       } else if (message.target === Target.Simplified) {
-        convertPage(Target.Simplified);
+        return convertPage(Target.Simplified).then(refreshSearch);
       }
-    } else if (message.menu === Menu.SearchSelection) {
+      return;
+    }
+
+    if (message.menu === Menu.SearchSelection) {
       if (typeof message.text === "string") {
-        await applySearchKeyword(message.text);
+        return applySearchKeyword(message.text);
       }
-      togglePanel(true);
+      return;
     }
 
     switch (message.type) {
-      case "chinese-find-open-panel":
-        togglePanel(true);
-        break;
-
       case "chinese-find-open-with-query":
-        togglePanel(true);
         if (typeof message.query === "string") {
-          applySearchKeyword(message.query);
+          return applySearchKeyword(message.query);
         }
-        break;
-
-      case "chinese-find-convert-page-to-simplified":
-        convertPage("simplified");
-        break;
-
-      case "chinese-find-convert-page-to-traditional":
-        convertPage("traditional");
-        break;
+        return;
 
       case "PING":
-        return "PONG";
+        return Promise.resolve("PONG");
     }
+  });
+
+  // ------------------------------------------------------------------
+  // Port-based messaging (popup ↔ content script)
+  // ------------------------------------------------------------------
+  browser.runtime.onConnect.addListener((port) => {
+    if (port.name !== "chinese-find-popup") return;
+
+    port.onMessage.addListener(async (msg: any) => {
+      try {
+        switch (msg.type) {
+          case "search": {
+            const result = await applySearchKeyword(msg.query ?? "");
+            port.postMessage({ type: "search-result", ...result });
+            break;
+          }
+          case "navigate": {
+            const result = navigateMatches(msg.step ?? 1);
+            port.postMessage({ type: "search-result", ...result });
+            break;
+          }
+          case "get-state": {
+            const state = getSearchState();
+            port.postMessage({ type: "state", ...state });
+            break;
+          }
+          case "convert-page": {
+            await convertPage(msg.target);
+            const result = await refreshSearch();
+            if (getSearchState().keyword) {
+              port.postMessage({ type: "search-result", ...result });
+            }
+            break;
+          }
+        }
+      } catch (err) {
+        console.error("[ChineseFind] Port message handler error:", err);
+      }
+    });
+
+    port.onDisconnect.addListener(() => {
+      clearSearch();
+    });
   });
 }

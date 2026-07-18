@@ -19,29 +19,8 @@ export enum Theme {
 // Hotkey Related Types
 // ============================================================================
 
-/**
- * Hotkey combination settings.
- *
- * @example
- * // Ctrl+F
- * { key: 'f', ctrlKey: true }
- *
- * @example
- * // Cmd+Shift+F (Mac)
- * { key: 'f', metaKey: true, shiftKey: true }
- */
-export type HotkeyCombo = {
-  /** The primary key (lowercase letter or special key like 'ArrowUp'). */
-  key: string;
-  /** Whether the Ctrl key needs to be pressed. */
-  ctrlKey?: boolean;
-  /** Whether the Meta key needs to be pressed (Mac: ⌘, Windows: Win). */
-  metaKey?: boolean;
-  /** Whether the Alt key needs to be pressed (Mac: ⌥). */
-  altKey?: boolean;
-  /** Whether the Shift key needs to be pressed. */
-  shiftKey?: boolean;
-};
+// (Removed — keyboard shortcuts are now managed by the browser's built-in
+//  extension shortcut settings, configured in the manifest `commands` field.)
 
 // ============================================================================
 // Color Related Types
@@ -72,8 +51,6 @@ export type ColorSetting = {
 export type UserSettings = {
   /** UI theme preference. */
   theme: Theme;
-  /** List of hotkey combinations to open the search panel (supports multiple). */
-  hotkeys: HotkeyCombo[];
   /** Highlight color for general search results. */
   matchHighlight: ColorSetting;
   /** Highlight color for the currently selected result. */
@@ -82,4 +59,5 @@ export type UserSettings = {
   currentOutline: ColorSetting;
   /** Whether to show the outline for the current result. */
   showOutline: boolean;
+
 };

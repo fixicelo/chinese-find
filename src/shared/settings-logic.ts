@@ -4,7 +4,7 @@
  * This module is responsible for:
  * - Defining default settings.
  * - Reading from, updating, and subscribing to browser storage.
- * - Providing helper functions for colors and hotkeys.
+ * - Providing helper functions for colors.
  *
  * @example
  * import { getSettings, updateSettings, colorSettingToRgba } from './settings-logic';
@@ -15,12 +15,11 @@
 
 import type {
   ColorSetting,
-  HotkeyCombo,
   UserSettings,
 } from "../types/settings";
 import { Theme } from "../types/settings";
 export { Theme };
-export type { HotkeyCombo, ColorSetting, UserSettings };
+export type { ColorSetting, UserSettings };
 
 /** The key used to store settings in `browser.storage.sync`. */
 const STORAGE_KEY = "chineseFindSettings";
@@ -38,7 +37,6 @@ const DEFAULT_OUTLINE_COLOR: ColorSetting = { hex: "#ff9800", alpha: 1 };
  */
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: Theme.System,
-  hotkeys: [{ key: "f", ctrlKey: true }],
   matchHighlight: DEFAULT_MATCH_COLOR,
   currentHighlight: DEFAULT_CURRENT_COLOR,
   currentOutline: DEFAULT_OUTLINE_COLOR,
@@ -90,47 +88,6 @@ export function colorSettingToRgba(setting: ColorSetting): string {
 }
 
 // ============================================================================
-// Hotkey Helpers
-// ============================================================================
-
-/**
- * Describes a hotkey combination as a human-readable string.
- *
- * Automatically uses OS-specific symbols:
- * - Mac: ⌃ ⌥ ⇧ ⌘
- * - Windows/Linux: Ctrl Alt Shift Win
- *
- * @param combo - The hotkey combination object.
- * @returns A formatted description string, e.g., 'Ctrl + F' or '⌘ + F'.
- *
- * @example
- * describeHotkey({ key: 'f', ctrlKey: true });
- * // Mac: '⌃ + F'
- * // Windows: 'Ctrl + F'
- */
-export function describeHotkey(combo: HotkeyCombo): string {
-  const parts: string[] = [];
-  const isMac =
-    typeof navigator !== "undefined" && navigator.userAgent.includes("Mac");
-
-  if (combo.ctrlKey) parts.push(isMac ? "⌃" : "Ctrl");
-  if (combo.altKey) parts.push(isMac ? "⌥" : "Alt");
-  if (combo.shiftKey) parts.push(isMac ? "⇧" : "Shift");
-  if (combo.metaKey) parts.push(isMac ? "⌘" : "Win");
-
-  const keyNameMap: Record<string, string> = {
-    ArrowUp: "↑",
-    ArrowDown: "↓",
-    ArrowLeft: "←",
-    ArrowRight: "→",
-    " ": "Space",
-  };
-  parts.push(keyNameMap[combo.key] || combo.key.toUpperCase());
-
-  return parts.join(" + ");
-}
-
-// ============================================================================
 // Storage Functions
 // ============================================================================
 
@@ -141,15 +98,11 @@ export function describeHotkey(combo: HotkeyCombo): string {
  * partial settings are stored.
  *
  * @returns The complete user settings object.
- *
- * @example
- * const settings = await getSettings();
- * console.log(settings.hotkeys); // Will always have a value
  */
 export async function getSettings(): Promise<UserSettings> {
   try {
     const res = await browser.storage.sync.get(STORAGE_KEY);
-    const stored = res?.[STORAGE_KEY] || {};
+    const stored: Partial<UserSettings> = res?.[STORAGE_KEY] ?? {};
 
     // Deep merge to ensure all fields have values
     return {
@@ -158,24 +111,17 @@ export async function getSettings(): Promise<UserSettings> {
       theme: stored.theme || DEFAULT_SETTINGS.theme,
       matchHighlight: {
         ...DEFAULT_SETTINGS.matchHighlight,
-        ...(stored.matchHighlight || {}),
+        ...(stored.matchHighlight ?? {}),
       },
       currentHighlight: {
         ...DEFAULT_SETTINGS.currentHighlight,
-        ...(stored.currentHighlight || {}),
+        ...(stored.currentHighlight ?? {}),
       },
       currentOutline: {
         ...DEFAULT_SETTINGS.currentOutline,
-        ...(stored.currentOutline || {}),
+        ...(stored.currentOutline ?? {}),
       },
-      showOutline:
-        stored.showOutline !== undefined
-          ? stored.showOutline
-          : DEFAULT_SETTINGS.showOutline,
-      hotkeys:
-        stored.hotkeys && Array.isArray(stored.hotkeys)
-          ? stored.hotkeys
-          : DEFAULT_SETTINGS.hotkeys,
+      showOutline: stored.showOutline ?? DEFAULT_SETTINGS.showOutline,
     };
   } catch (e) {
     console.error(
@@ -194,7 +140,6 @@ export async function getSettings(): Promise<UserSettings> {
  *
  * @example
  * await updateSettings({ showOutline: false });
- * await updateSettings({ hotkeys: [{ key: 'g', ctrlKey: true }] });
  */
 export async function updateSettings(
   partial: Partial<UserSettings>,
@@ -213,14 +158,6 @@ export async function updateSettings(
  *
  * @param callback - The callback function to execute on change.
  * @returns A function to unsubscribe the listener.
- *
- * @example
- * const unsubscribe = subscribeToSettings((newSettings) => {
- *   console.log('Settings changed:', newSettings);
- * });
- *
- * // To unsubscribe later:
- * unsubscribe();
  */
 export function subscribeToSettings(
   callback: (settings: UserSettings) => void,
@@ -230,7 +167,8 @@ export function subscribeToSettings(
     area: string,
   ) => {
     if (area === "sync" && changes[STORAGE_KEY]?.newValue) {
-      callback(changes[STORAGE_KEY].newValue);
+      const next = changes[STORAGE_KEY].newValue as Partial<UserSettings>;
+      callback({ ...DEFAULT_SETTINGS, ...next });
     }
   };
   browser.storage.onChanged.addListener(listener);

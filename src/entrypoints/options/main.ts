@@ -2,9 +2,7 @@ import "./style.css";
 import {
   colorSettingToRgba,
   DEFAULT_SETTINGS,
-  describeHotkey,
   getSettings,
-  type HotkeyCombo,
   subscribeToSettings,
   Theme,
   type UserSettings,
@@ -102,16 +100,11 @@ if (app) {
               </fieldset>
             </div>
           </section>
-          <section class="options-card options-hotkeys" id="hotkey-card">
+          <section class="options-card">
             <h2 class="card-title">快捷鍵</h2>
             <div class="card-content">
-              <p class="capture-hint" id="hotkey-hint">點擊下方按鈕新增快捷鍵，即可在任何頁面開啟搜尋面板。</p>
-              <ul class="hotkey-list" id="hotkey-list"></ul>
-            </div>
-            <div class="card-footer">
-              <button class="button primary" id="hotkey-add">
-                <span>新增快捷鍵</span>
-              </button>
+              <p class="capture-hint">請前往瀏覽器的擴充功能快捷鍵設定頁面自訂快捷鍵。</p>
+              <button class="button primary" id="open-shortcuts">開啟快捷鍵設定</button>
             </div>
           </section>
         </div>
@@ -141,15 +134,11 @@ const dom = {
     "#outline-alpha-value",
   ),
   showOutline: document.querySelector<HTMLInputElement>("#show-outline"),
-  hotkeyList: document.querySelector<HTMLUListElement>("#hotkey-list"),
-  hotkeyHint: document.querySelector<HTMLParagraphElement>("#hotkey-hint"),
-  hotkeyAdd: document.querySelector<HTMLButtonElement>("#hotkey-add"),
+  openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
-  hotkeyCard: document.getElementById("hotkey-card"),
   saveStatus: document.getElementById("save-status"),
 };
 
-let isCapturingHotkey = false;
 let currentSettings: UserSettings | null = null;
 
 // --- Core Logic ---
@@ -157,6 +146,7 @@ let currentSettings: UserSettings | null = null;
 function hydrateUI(s: UserSettings) {
   if (!s) return;
   currentSettings = s;
+
   applyTheme(s.theme);
   // Theme
   if (dom.themeSystem) dom.themeSystem.checked = s.theme === Theme.System;
@@ -180,30 +170,6 @@ function hydrateUI(s: UserSettings) {
     dom.outlineAlphaValue.textContent = formatAlpha(s.currentOutline.alpha);
   if (dom.showOutline) dom.showOutline.checked = s.showOutline;
   updatePreview(s);
-
-  // Hotkeys
-  if (!dom.hotkeyList) return;
-  dom.hotkeyList.innerHTML = "";
-  s.hotkeys.forEach((combo) => {
-    const li = document.createElement("li");
-    const desc = describeHotkey(combo)
-      .split("+")
-      .map((k) => `<kbd>${k.trim()}</kbd>`)
-      .join('<span class="plus-sign">+</span>');
-    li.innerHTML = `<span>${desc}</span>`;
-    const removeBtn = document.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M2 3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1H2V3zm2 2h8v8a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5z" /></svg>`;
-    removeBtn.className = "button icon-button destructive";
-    removeBtn.title = "移除此快捷鍵";
-    removeBtn.disabled = false;
-    removeBtn.addEventListener("click", () => {
-      const next = s.hotkeys.filter((c) => c !== combo);
-      void updateSettings({ hotkeys: next });
-    });
-    li.appendChild(removeBtn);
-    dom.hotkeyList?.appendChild(li);
-  });
 }
 
 function updatePreview(s: UserSettings) {
@@ -286,7 +252,15 @@ function setupListeners() {
       updateSettings(DEFAULT_SETTINGS).then(hydrateUI);
     }
   });
-  dom.hotkeyAdd?.addEventListener("click", () => startHotkeyCapture());
+  dom.openShortcuts?.addEventListener("click", () => {
+    // Chrome and Firefox use different URLs for the shortcuts settings page
+    const isFirefox = navigator.userAgent.includes("Firefox");
+    if (isFirefox) {
+      browser.tabs.create({ url: "about:addons", active: true });
+    } else {
+      browser.tabs.create({ url: "chrome://extensions/shortcuts", active: true });
+    }
+  });
 }
 
 const debouncedSave = debounce((partial: Partial<UserSettings>) => {
@@ -297,69 +271,6 @@ const debouncedSave = debounce((partial: Partial<UserSettings>) => {
       showSaveStatus("儲存失敗!", true);
     });
 }, 300);
-
-async function startHotkeyCapture() {
-  if (isCapturingHotkey || !dom.hotkeyCard || !dom.hotkeyAdd || !dom.hotkeyHint)
-    return;
-  isCapturingHotkey = true;
-  dom.hotkeyCard.classList.add("is-capturing");
-  dom.hotkeyHint.textContent = "請按下想設定的組合鍵，或按 Esc 取消";
-  dom.hotkeyAdd.disabled = true;
-
-  const currentSettings = await getSettings();
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.key === "Escape") {
-      finishHotkeyCapture("已取消新增");
-      return;
-    }
-    const key = event.key;
-    if (["Shift", "Control", "Alt", "Meta"].includes(key)) return;
-    const combo: HotkeyCombo = {
-      key,
-      ctrlKey: event.ctrlKey,
-      metaKey: event.metaKey,
-      altKey: event.altKey,
-      shiftKey: event.shiftKey,
-    };
-    const hasExisting = currentSettings.hotkeys.some(
-      (c) =>
-        c.key === combo.key &&
-        !!c.ctrlKey === !!combo.ctrlKey &&
-        !!c.metaKey === !!combo.metaKey &&
-        !!c.altKey === !!combo.altKey &&
-        !!c.shiftKey === !!combo.shiftKey,
-    );
-
-    if (hasExisting) {
-      finishHotkeyCapture("此快捷鍵已存在");
-      return;
-    }
-    const next = [...currentSettings.hotkeys, combo];
-    updateSettings({ hotkeys: next }).then(() =>
-      finishHotkeyCapture("已新增快捷鍵"),
-    );
-  };
-
-  const finishHotkeyCapture = (message: string) => {
-    window.removeEventListener("keydown", onKeyDown, { capture: true });
-    dom.hotkeyCard?.classList.remove("is-capturing");
-    dom.hotkeyAdd?.removeAttribute("disabled");
-    if (dom.hotkeyHint) {
-      dom.hotkeyHint.textContent = message;
-      setTimeout(() => {
-        if (!isCapturingHotkey && dom.hotkeyHint)
-          dom.hotkeyHint.textContent =
-            "點擊下方按鈕新增快捷鍵，即可在任何頁面開啟搜尋面板。";
-      }, 2500);
-    }
-    isCapturingHotkey = false;
-  };
-
-  window.addEventListener("keydown", onKeyDown, { capture: true });
-}
 
 let saveStatusTimeout: number;
 function showSaveStatus(message: string, isError = false) {
