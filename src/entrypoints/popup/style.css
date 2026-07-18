@@ -20,6 +20,7 @@
 
 :root {
   --bg: var(--bg-light);
+  --bg-input: #ffffff;
   --fg-default: var(--fg-default-light);
   --fg-muted: var(--fg-muted-light);
   --border: var(--border-light);
@@ -32,6 +33,7 @@ html.theme-light {
 html.theme-dark {
   color-scheme: dark;
   --bg: var(--bg-dark);
+  --bg-input: #1e293b;
   --fg-default: var(--fg-default-dark);
   --fg-muted: var(--fg-muted-dark);
   --border: var(--border-dark);
@@ -41,6 +43,7 @@ html.theme-dark {
   html:not(.theme-light) {
     color-scheme: dark;
     --bg: var(--bg-dark);
+    --bg-input: #1e293b;
     --fg-default: var(--fg-default-dark);
     --fg-muted: var(--fg-muted-dark);
     --border: var(--border-dark);
@@ -120,7 +123,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .title-group {
@@ -130,12 +133,12 @@ body {
 }
 
 .title-group img {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
 }
 
 .popup-title {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
   margin: 0;
 }
@@ -155,12 +158,26 @@ body {
 
 #popup-query {
   width: 100%;
-  padding: 8px 180px 8px 12px;
+  padding: 9px 180px 9px 12px;
   border-radius: 8px;
   border: 1px solid var(--border);
-  background: var(--bg);
+  background: var(--bg-input);
   color: inherit;
   font-size: 14px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+#popup-query:focus {
+  outline: none;
+  border-color: var(--brand-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-color) 20%, transparent);
+}
+
+#popup-query::placeholder {
+  color: var(--fg-muted);
+  opacity: 0.7;
 }
 
 .input-actions {
@@ -203,9 +220,10 @@ body {
 }
 
 .popup-hint {
-  margin: 0.5rem 0 0;
-  font-size: 12px;
+  margin: 10px 0 0;
+  font-size: 11px;
   color: var(--fg-muted);
+  opacity: 0.85;
   text-align: center;
 }
 
@@ -265,9 +283,21 @@ html.theme-dark .input-action-btn:hover {
 }
 
 .button.secondary {
-  background: color-mix(in srgb, var(--brand-color) 15%, transparent);
+  background: color-mix(in srgb, var(--brand-color) 12%, transparent);
   color: var(--brand-color);
-  border: 1px solid var(--brand-color);
+  border: 1px solid color-mix(in srgb, var(--brand-color) 45%, transparent);
+}
+
+.button.secondary:hover {
+  background: color-mix(in srgb, var(--brand-color) 22%, transparent);
+  border-color: var(--brand-color);
+}
+
+.button:focus-visible,
+.input-action-btn:focus-visible,
+.button-link:focus-visible {
+  outline: 2px solid var(--brand-color);
+  outline-offset: 1px;
 }
 
 .button.icon-button {
