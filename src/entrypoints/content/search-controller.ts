@@ -222,6 +222,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
     keyword,
     options,
     () => generation !== searchGeneration,
+    observeShadowRoot,
   );
 
   if (generation !== searchGeneration) return;
@@ -292,6 +293,19 @@ function startDomObserver(): void {
       subtree: true,
     });
   }
+}
+
+/**
+ * Observes a shadow root discovered during a search. The body observer does
+ * not see into shadow trees, so each one needs its own subscription.
+ * Re-observing the same root is a cheap no-op (options are replaced).
+ */
+function observeShadowRoot(root: ShadowRoot): void {
+  domObserver?.observe(root, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
 }
 
 function stopDomObserver(): void {

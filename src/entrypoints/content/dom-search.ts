@@ -18,6 +18,7 @@
  */
 
 import { converters, ensureConverter } from "../../shared/converter-logic";
+import { getShadowRootOf } from "./shadow-dom";
 
 /**
  * Engine-level search options. Only the variant-aware default is currently
@@ -121,9 +122,28 @@ function exitsBlockAncestor(prev: Text, curr: Text): boolean {
 }
 
 /**
- * Walks the DOM and groups text nodes into block runs.
+ * Walks the DOM (including shadow roots) and groups text nodes into block
+ * runs. Entering or leaving a shadow tree always starts a new block, so
+ * Ranges never span tree scopes.
  */
-function collectBlocks(root: HTMLElement): Block[] {
+type CollectorState = {
+  blocks: Block[];
+  text: string;
+  segments: Segment[];
+  pendingBreak: boolean;
+  prevText: Text | null;
+  onShadowRoot: ((root: ShadowRoot) => void) | undefined;
+};
+
+function flushBlock(state: CollectorState): void {
+  if (state.text.length > 0) {
+    state.blocks.push({ text: state.text, segments: state.segments });
+  }
+  state.text = "";
+  state.segments = [];
+}
+
+function walkRoot(root: Node, state: CollectorState): void {
   const walker = document.createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -143,44 +163,52 @@ function collectBlocks(root: HTMLElement): Block[] {
     },
   );
 
-  const blocks: Block[] = [];
-  let text = "";
-  let segments: Segment[] = [];
-  let pendingBreak = false;
-  let prevText: Text | null = null;
-
-  const flush = () => {
-    if (text.length > 0) {
-      blocks.push({ text, segments });
-    }
-    text = "";
-    segments = [];
-  };
-
   let node = walker.nextNode();
   while (node) {
     if (node.nodeType === Node.ELEMENT_NODE) {
-      if (!isInlineElement(node as Element)) {
-        pendingBreak = true;
+      const el = node as Element;
+      if (!isInlineElement(el)) {
+        state.pendingBreak = true;
+      }
+      const shadow = getShadowRootOf(el);
+      if (shadow) {
+        state.onShadowRoot?.(shadow);
+        state.pendingBreak = true;
+        walkRoot(shadow, state);
+        state.pendingBreak = true;
       }
     } else {
       const textNode = node as Text;
       if (
-        pendingBreak ||
-        (prevText && exitsBlockAncestor(prevText, textNode))
+        state.pendingBreak ||
+        (state.prevText && exitsBlockAncestor(state.prevText, textNode))
       ) {
-        flush();
+        flushBlock(state);
       }
-      segments.push({ node: textNode, start: text.length });
-      text += textNode.data;
-      prevText = textNode;
-      pendingBreak = false;
+      state.segments.push({ node: textNode, start: state.text.length });
+      state.text += textNode.data;
+      state.prevText = textNode;
+      state.pendingBreak = false;
     }
     node = walker.nextNode();
   }
-  flush();
+}
 
-  return blocks;
+function collectBlocks(
+  root: HTMLElement,
+  onShadowRoot?: (shadowRoot: ShadowRoot) => void,
+): Block[] {
+  const state: CollectorState = {
+    blocks: [],
+    text: "",
+    segments: [],
+    pendingBreak: false,
+    prevText: null,
+    onShadowRoot,
+  };
+  walkRoot(root, state);
+  flushBlock(state);
+  return state.blocks;
 }
 
 // ============================================================================
@@ -416,6 +444,8 @@ const yieldToEventLoop = () =>
  * @param isCancelled Cooperative cancellation probe; checked whenever the
  *   search yields. A cancelled search returns early with partial results
  *   (the caller is expected to discard them).
+ * @param onShadowRoot Invoked for every shadow root the walk descends into,
+ *   letting the caller observe it for mutations.
  * @returns A promise that resolves to an array of `Range` objects for each
  *   visible match, capped at {@link MAX_MATCHES}.
  */
@@ -423,6 +453,7 @@ export async function performSearch(
   keyword: string,
   options: SearchOptions,
   isCancelled: () => boolean = () => false,
+  onShadowRoot?: (root: ShadowRoot) => void,
 ): Promise<Range[]> {
   const trimmedKeyword = keyword.trim();
   if (!trimmedKeyword || !document.body) return [];
@@ -450,7 +481,7 @@ export async function performSearch(
     if (!searchableKeyword) return [];
   }
 
-  const blocks = collectBlocks(document.body);
+  const blocks = collectBlocks(document.body, onShadowRoot);
   const matches: Range[] = [];
   let lastYield = performance.now();
 

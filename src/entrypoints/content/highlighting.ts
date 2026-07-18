@@ -87,6 +87,40 @@ export function applyHighlightSettings(settings: UserSettings): void {
 // Highlight API path
 // ============================================================================
 
+/**
+ * `::highlight()` rules do not pierce shadow boundaries, so every shadow
+ * root containing matches gets a copy of the rules via adoptedStyleSheets.
+ * Keep in sync with the document-level rules in style.css. The CSS custom
+ * properties themselves inherit across shadow boundaries.
+ */
+const SHADOW_HIGHLIGHT_RULES = `
+::highlight(${MATCH_HIGHLIGHT_NAME}) {
+  background-color: var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4));
+}
+::highlight(${CURRENT_HIGHLIGHT_NAME}) {
+  background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6));
+}
+`;
+
+let shadowSheet: CSSStyleSheet | null = null;
+const styledShadowRoots = new WeakSet<ShadowRoot>();
+
+/** Injects ::highlight styles into the shadow root owning a range, once. */
+function ensureShadowHighlightStyles(range: Range): void {
+  const root = range.startContainer.getRootNode();
+  if (!(root instanceof ShadowRoot) || styledShadowRoots.has(root)) return;
+  try {
+    if (!shadowSheet) {
+      shadowSheet = new CSSStyleSheet();
+      shadowSheet.replaceSync(SHADOW_HIGHLIGHT_RULES);
+    }
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowSheet];
+    styledShadowRoots.add(root);
+  } catch {
+    // Constructable stylesheets unavailable; shadow matches stay unstyled.
+  }
+}
+
 /** Registers all matches with the CSS Custom Highlight API. */
 function updateHighlightRegistry(): void {
   if (lastMatches.length === 0) {
@@ -101,6 +135,7 @@ function updateHighlightRegistry(): void {
   currentHighlight.priority = 2;
 
   for (let i = 0; i < lastMatches.length; i++) {
+    ensureShadowHighlightStyles(lastMatches[i]);
     if (i === lastCurrentIndex) {
       currentHighlight.add(lastMatches[i]);
     } else {
