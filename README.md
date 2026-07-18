@@ -1,4 +1,4 @@
-# Chinese-Find 智慧中文搜尋
+# Chinese-Find 繁簡易搜
 
 **自動識別繁、簡、異體字，讓您的頁面搜尋（`Ctrl+F`）再無障礙。**
 

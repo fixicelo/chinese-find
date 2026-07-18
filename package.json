@@ -1,6 +1,6 @@
 {
   "name": "chinese-find",
-  "description": "智慧中文搜尋：自動識別繁、簡、異體字，讓您的頁面搜尋（Ctrl+F）再無障礙。",
+  "description": "繁簡易搜：自動識別繁、簡、異體字，讓您的頁面搜尋（Ctrl+F）再無障礙。",
   "private": true,
   "version": "1.1.0",
   "type": "module",

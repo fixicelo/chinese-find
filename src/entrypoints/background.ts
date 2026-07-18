@@ -11,7 +11,7 @@ export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(() => {
     browser.contextMenus.create({
       id: "parent-menu",
-      title: "智慧中文搜尋",
+      title: "繁簡易搜",
       contexts: ["page", "selection"],
     });
 

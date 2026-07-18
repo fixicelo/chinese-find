@@ -31,8 +31,8 @@ if (app) {
       <header class="app-header">
         <div class="header-content">
           <h1 class="app-title">
-            <img src="/icons/128.png" alt="智慧中文搜尋" />
-            <span>智慧中文搜尋</span>
+            <img src="/icons/128.png" alt="繁簡易搜" />
+            <span>繁簡易搜</span>
           </h1>
           <div class="header-actions">
             <span id="save-status" class="save-status"></span>
