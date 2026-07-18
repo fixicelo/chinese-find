@@ -3,6 +3,7 @@ import { convertPage } from "./page-conversion";
 import {
   applySearchKeyword,
   getSearchState,
+  handlePopupDisconnect,
   navigateMatches,
   refreshSearch,
 } from "./search-controller";
@@ -89,9 +90,9 @@ export function registerMessaging(): void {
     });
 
     port.onDisconnect.addListener(() => {
-      // Intentionally keep highlights: the popup closes whenever the user
-      // clicks the page, and losing all results would defeat the search.
-      // Highlights are cleared by Esc, an empty query, or page navigation.
+      // By default highlights persist (the popup closes on any page click);
+      // the "keep highlights" setting controls whether this clears instead.
+      handlePopupDisconnect();
     });
   });
 }

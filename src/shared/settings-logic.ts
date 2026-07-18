@@ -10,7 +10,7 @@
  * import { getSettings, updateSettings, colorSettingToRgba } from './settings-logic';
  *
  * const settings = await getSettings();
- * console.log(colorSettingToRgba(settings.matchHighlight)); // 'rgba(255, 234, 0, 0.5)'
+ * console.log(colorSettingToRgba(settings.matchHighlights[0])); // 'rgba(255, 234, 0, 0.5)'
  */
 
 import type {
@@ -28,7 +28,19 @@ const STORAGE_KEY = "chineseFindSettings";
 // Default Values
 // ============================================================================
 
-const DEFAULT_MATCH_COLOR: ColorSetting = { hex: "#ffea00", alpha: 0.5 };
+/**
+ * Default per-term match colors: yellow follows the universal find-in-page
+ * convention; the rest are picked for hue separation and readability on
+ * both light and dark pages at moderate alpha. Current result is orange,
+ * clearly distinct from all of them (mirrors native Chrome find).
+ */
+const DEFAULT_MATCH_COLORS: ColorSetting[] = [
+  { hex: "#ffea00", alpha: 0.5 }, // 黃
+  { hex: "#50be6e", alpha: 0.45 }, // 綠
+  { hex: "#5aa0ff", alpha: 0.45 }, // 藍
+  { hex: "#ff78be", alpha: 0.45 }, // 粉
+  { hex: "#b482ff", alpha: 0.45 }, // 紫
+];
 const DEFAULT_CURRENT_COLOR: ColorSetting = { hex: "#ff9800", alpha: 0.7 };
 
 /**
@@ -36,8 +48,13 @@ const DEFAULT_CURRENT_COLOR: ColorSetting = { hex: "#ff9800", alpha: 0.7 };
  */
 export const DEFAULT_SETTINGS: UserSettings = {
   theme: Theme.System,
-  matchHighlight: DEFAULT_MATCH_COLOR,
+  matchHighlights: DEFAULT_MATCH_COLORS,
   currentHighlight: DEFAULT_CURRENT_COLOR,
+  matchVariants: true,
+  matchCase: false,
+  multiTerm: true,
+  keepHighlights: true,
+  inPageShortcuts: true,
 };
 
 // ============================================================================
@@ -94,16 +111,29 @@ export function colorSettingToRgba(setting: ColorSetting): string {
  * are dropped, and every field is guaranteed a value.
  */
 function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
+  // Pre-multi-term versions stored a single `matchHighlight`.
+  const legacyFirst = (stored as { matchHighlight?: Partial<ColorSetting> })
+    .matchHighlight;
+  const storedColors = Array.isArray(stored.matchHighlights)
+    ? stored.matchHighlights
+    : [];
+
   return {
     theme: stored.theme || DEFAULT_SETTINGS.theme,
-    matchHighlight: {
-      ...DEFAULT_SETTINGS.matchHighlight,
-      ...(stored.matchHighlight ?? {}),
-    },
+    matchHighlights: DEFAULT_SETTINGS.matchHighlights.map((def, i) => ({
+      ...def,
+      ...(storedColors[i] ?? (i === 0 ? legacyFirst : undefined) ?? {}),
+    })),
     currentHighlight: {
       ...DEFAULT_SETTINGS.currentHighlight,
       ...(stored.currentHighlight ?? {}),
     },
+    matchVariants: stored.matchVariants ?? DEFAULT_SETTINGS.matchVariants,
+    matchCase: stored.matchCase ?? DEFAULT_SETTINGS.matchCase,
+    multiTerm: stored.multiTerm ?? DEFAULT_SETTINGS.multiTerm,
+    keepHighlights: stored.keepHighlights ?? DEFAULT_SETTINGS.keepHighlights,
+    inPageShortcuts:
+      stored.inPageShortcuts ?? DEFAULT_SETTINGS.inPageShortcuts,
   };
 }
 

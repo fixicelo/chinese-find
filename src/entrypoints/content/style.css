@@ -1,32 +1,37 @@
 :root {
-  --chinese-find-match-bg: rgba(255, 240, 0, 0.4);
-  --chinese-find-current-bg: rgba(255, 150, 0, 0.6);
+  --chinese-find-match-bg: rgba(255, 234, 0, 0.5);
+  --chinese-find-match-bg-1: rgba(80, 190, 110, 0.45);
+  --chinese-find-match-bg-2: rgba(90, 160, 255, 0.45);
+  --chinese-find-match-bg-3: rgba(255, 120, 190, 0.45);
+  --chinese-find-match-bg-4: rgba(180, 130, 255, 0.45);
+  --chinese-find-current-bg: rgba(255, 152, 0, 0.7);
 }
 
 /* CSS Custom Highlight API path (no overlay elements needed).
-   Terms 1-4 use a fixed palette; keep in sync with highlighting.ts. */
+   All colors come from user settings via CSS variables; keep the
+   fallbacks in sync with highlighting.ts. */
 ::highlight(chinese-find-match) {
-  background-color: var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4));
+  background-color: var(--chinese-find-match-bg, rgba(255, 234, 0, 0.5));
 }
 
 ::highlight(chinese-find-match-1) {
-  background-color: rgba(80, 190, 110, 0.45);
+  background-color: var(--chinese-find-match-bg-1, rgba(80, 190, 110, 0.45));
 }
 
 ::highlight(chinese-find-match-2) {
-  background-color: rgba(90, 160, 255, 0.45);
+  background-color: var(--chinese-find-match-bg-2, rgba(90, 160, 255, 0.45));
 }
 
 ::highlight(chinese-find-match-3) {
-  background-color: rgba(255, 120, 190, 0.45);
+  background-color: var(--chinese-find-match-bg-3, rgba(255, 120, 190, 0.45));
 }
 
 ::highlight(chinese-find-match-4) {
-  background-color: rgba(180, 130, 255, 0.45);
+  background-color: var(--chinese-find-match-bg-4, rgba(180, 130, 255, 0.45));
 }
 
 ::highlight(chinese-find-current) {
-  background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6));
+  background-color: var(--chinese-find-current-bg, rgba(255, 152, 0, 0.7));
 }
 
 /* Overlay fallback path (kept visually equivalent to ::highlight) */
@@ -38,19 +43,19 @@
 }
 
 .chinese-find-highlight.k1 {
-  background: rgba(80, 190, 110, 0.45);
+  background: var(--chinese-find-match-bg-1);
 }
 
 .chinese-find-highlight.k2 {
-  background: rgba(90, 160, 255, 0.45);
+  background: var(--chinese-find-match-bg-2);
 }
 
 .chinese-find-highlight.k3 {
-  background: rgba(255, 120, 190, 0.45);
+  background: var(--chinese-find-match-bg-3);
 }
 
 .chinese-find-highlight.k4 {
-  background: rgba(180, 130, 255, 0.45);
+  background: var(--chinese-find-match-bg-4);
 }
 
 .chinese-find-highlight.current {

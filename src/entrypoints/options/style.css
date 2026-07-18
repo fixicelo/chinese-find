@@ -172,6 +172,11 @@ body {
 .field-group {
   border-top: 1px solid var(--border);
 }
+/* Color rows are numerous; keep them compact. */
+.field-group:has(.color-control) {
+  padding-top: 0.875rem;
+  padding-bottom: 0.875rem;
+}
 .options-card > *:first-child {
   border-top: none;
 }
@@ -222,18 +227,37 @@ input[type="range"] {
 }
 
 .preview-pane {
-  --preview-match-bg: yellow;
-  --preview-current-bg: orange;
+  --preview-term-0: rgba(255, 234, 0, 0.5);
+  --preview-term-1: rgba(80, 190, 110, 0.45);
+  --preview-term-2: rgba(90, 160, 255, 0.45);
+  --preview-term-3: rgba(255, 120, 190, 0.45);
+  --preview-term-4: rgba(180, 130, 255, 0.45);
+  --preview-current-bg: rgba(255, 152, 0, 0.7);
   background: var(--bg);
-  padding: 1.5rem;
+  padding: 1.25rem 1.5rem;
   border-radius: 0.5rem;
-  line-height: 1.7;
+  line-height: 1.9;
   color: var(--fg-muted);
-  font-size: large;
+  font-size: 0.9375rem;
+}
+.preview-pane p {
+  margin: 0;
 }
 .preview-highlight {
-  background: var(--preview-match-bg);
+  background: var(--preview-term-0);
   padding: 0.1em 0;
+}
+.preview-highlight.t1 {
+  background: var(--preview-term-1);
+}
+.preview-highlight.t2 {
+  background: var(--preview-term-2);
+}
+.preview-highlight.t3 {
+  background: var(--preview-term-3);
+}
+.preview-highlight.t4 {
+  background: var(--preview-term-4);
 }
 .preview-highlight.current {
   background: var(--preview-current-bg);
@@ -261,6 +285,60 @@ input[type="range"] {
 }
 .save-status.error {
   color: var(--destructive-color);
+}
+
+.field-desc {
+  margin: 0.25rem 0 0;
+  font-size: 0.8125rem;
+  color: var(--fg-muted);
+  line-height: 1.5;
+}
+
+.toggle-control {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+.switch {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+}
+.switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+.slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--border);
+  transition: 0.2s;
+  border-radius: 34px;
+}
+.slider:before {
+  position: absolute;
+  content: "";
+  height: 14px;
+  width: 14px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.2s;
+  border-radius: 50%;
+}
+input:checked + .slider {
+  background-color: var(--brand-color);
+}
+input:checked + .slider:before {
+  transform: translateX(14px);
 }
 
 .theme-selector {

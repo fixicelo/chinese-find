@@ -9,6 +9,7 @@
 import {
   getSettings,
   subscribeToSettings,
+  type UserSettings,
 } from "../../shared/settings-logic";
 import { debounce } from "../../shared/utils";
 import {
@@ -30,11 +31,39 @@ let currentIndex = -1;
 let currentKeyword = "";
 let searchGeneration = 0;
 
-const options: SearchOptions = {
+/** Search/interaction behavior derived from user settings. */
+const behavior = {
+  matchVariants: true,
   matchCase: false,
-  useRegex: false,
-  exactMatch: false,
+  multiTerm: true,
+  keepHighlights: true,
+  inPageShortcuts: true,
 };
+
+function searchOptions(): SearchOptions {
+  return {
+    matchCase: behavior.matchCase,
+    useRegex: false,
+    exactMatch: !behavior.matchVariants,
+  };
+}
+
+/**
+ * Applies behavior-related settings.
+ * @returns true when a field affecting match results changed.
+ */
+function applyBehaviorSettings(settings: UserSettings): boolean {
+  const affectsResults =
+    behavior.matchVariants !== settings.matchVariants ||
+    behavior.matchCase !== settings.matchCase ||
+    behavior.multiTerm !== settings.multiTerm;
+  behavior.matchVariants = settings.matchVariants;
+  behavior.matchCase = settings.matchCase;
+  behavior.multiTerm = settings.multiTerm;
+  behavior.keepHighlights = settings.keepHighlights;
+  behavior.inPageShortcuts = settings.inPageShortcuts;
+  return affectsResults;
+}
 
 let domObserver: MutationObserver | null = null;
 /** Set when a mutation arrives while the tab is hidden; searched on return. */
@@ -57,11 +86,17 @@ export function initSearchController(): void {
 
   void getSettings().then((settings) => {
     highlight.applyHighlightSettings(settings);
+    applyBehaviorSettings(settings);
   });
 
   subscribeToSettings((settings) => {
     highlight.applyHighlightSettings(settings);
-    highlight.renderHighlights(highlightContainer, matches, currentIndex);
+    const affectsResults = applyBehaviorSettings(settings);
+    if (affectsResults && currentKeyword) {
+      void runSearch(true);
+    } else {
+      highlight.renderHighlights(highlightContainer, matches, currentIndex);
+    }
   });
 
   initDomObserver();
@@ -72,7 +107,7 @@ export function initSearchController(): void {
   window.addEventListener(
     "keydown",
     (event) => {
-      if (matches.length === 0) return;
+      if (!behavior.inPageShortcuts || matches.length === 0) return;
 
       if (event.key === "Escape") {
         clearSearch();
@@ -195,18 +230,33 @@ export function clearSearch(): void {
   stopDomObserver();
 }
 
+/**
+ * Called when the popup port disconnects. Highlights persist by default so
+ * users can browse results; the setting restores the old clear-on-close.
+ */
+export function handlePopupDisconnect(): void {
+  if (!behavior.keepHighlights) {
+    clearSearch();
+  }
+}
+
 // ============================================================================
 // Search Logic
 // ============================================================================
 
 /**
  * Splits the raw query into search terms. Whitespace separates terms (each
- * gets its own highlight color); wrapping the whole query in quotes ("..."
- * or 「...」) searches it as a single phrase, spaces included.
+ * gets its own highlight color); wrapping the whole query in quotes —
+ * straight "..." , curly “...” or CJK 「...」/『...』 — searches it as a
+ * single phrase, spaces included.
  */
 function parseSearchTerms(raw: string): string[] {
   const trimmed = raw.trim();
-  const quoted = /^"(.+)"$/s.exec(trimmed) ?? /^「(.+)」$/s.exec(trimmed);
+  const quoted =
+    /^"(.+)"$/s.exec(trimmed) ??
+    /^“(.+)”$/s.exec(trimmed) ??
+    /^「(.+)」$/s.exec(trimmed) ??
+    /^『(.+)』$/s.exec(trimmed);
   if (quoted) return [quoted[1]];
   return trimmed.split(/\s+/);
 }
@@ -235,8 +285,8 @@ async function runSearch(isAutomatic = false): Promise<void> {
   // replace them atomically below, avoiding a flicker on every keystroke.
   const generation = ++searchGeneration;
   const newMatches = await performSearch(
-    options.useRegex ? [keyword] : parseSearchTerms(keyword),
-    options,
+    behavior.multiTerm ? parseSearchTerms(keyword) : [keyword.trim()],
+    searchOptions(),
     () => generation !== searchGeneration,
     observeShadowRoot,
   );

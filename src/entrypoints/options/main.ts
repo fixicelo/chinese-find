@@ -10,6 +10,20 @@ import {
 } from "../../shared/settings-logic";
 import { debounce } from "../../shared/utils";
 
+const TERM_LABELS = ["詞 1（單詞搜尋）", "詞 2", "詞 3", "詞 4", "詞 5"];
+
+const termColorRows = TERM_LABELS.map(
+  (label, i) => `
+            <div class="field-group">
+              <label for="term-color-${i}">${label}</label>
+              <div class="color-control">
+                <div class="color-picker-wrapper"><input type="color" id="term-color-${i}" /></div>
+                <input type="range" id="term-alpha-${i}" min="0" max="1" step="0.05" />
+                <span id="term-alpha-value-${i}" class="color-alpha-value"></span>
+              </div>
+            </div>`,
+).join("");
+
 const app = document.querySelector<HTMLDivElement>("#app");
 if (app) {
   app.innerHTML = `
@@ -29,15 +43,8 @@ if (app) {
       <main class="main-content">
         <div class="settings-grid">
           <section class="options-card">
-            <h2 class="card-title">外觀設定</h2>
-            <div class="field-group">
-              <label for="match-color">搜尋結果</label>
-              <div class="color-control">
-                <div class="color-picker-wrapper"><input type="color" id="match-color" /></div>
-                <input type="range" id="match-alpha" min="0" max="1" step="0.05" />
-                <span id="match-alpha-value" class="color-alpha-value"></span>
-              </div>
-            </div>
+            <h2 class="card-title">高亮顏色</h2>
+            ${termColorRows}
             <div class="field-group">
               <label for="current-color">目前結果</label>
               <div class="color-control">
@@ -46,12 +53,48 @@ if (app) {
                 <span id="current-alpha-value" class="color-alpha-value"></span>
               </div>
             </div>
+            <div class="field-group">
+              <div class="preview-pane" id="preview-pane">
+                <p>同時搜尋多個詞時，<span class="preview-highlight">第一個詞</span>、<span class="preview-highlight t1">第二個</span>、<span class="preview-highlight t2">第三個</span>、<span class="preview-highlight t3">第四個</span>與<span class="preview-highlight t4">第五個</span>各自配色；目前所在的是<span class="preview-highlight current">目前結果</span>。</p>
+              </div>
+            </div>
           </section>
           <section class="options-card">
-            <h2 class="card-title">即時預覽</h2>
-            <div class="preview-pane" id="preview-pane">
-              <p>這裡是<strong>智慧中文搜尋</strong>的預覽效果。您可以即時看到並修改<span class="preview-highlight">搜尋結果</span>的顏色。</p>
-              <p>以及當前選中的<span class="preview-highlight current">目前結果</span>的顏色。</p>
+            <h2 class="card-title">搜尋行為</h2>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="match-variants">智慧繁簡／異體匹配</label>
+                <label class="switch"><input type="checkbox" id="match-variants" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">自動匹配繁體、簡體與異體字（例：搜「飞机」可找到「飛機」）。關閉後僅精確匹配輸入的字。</p>
+            </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="match-case">區分大小寫</label>
+                <label class="switch"><input type="checkbox" id="match-case" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">拉丁字母搜尋時區分大小寫。</p>
+            </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="multi-term">空格分隔多詞</label>
+                <label class="switch"><input type="checkbox" id="multi-term" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">以空格分隔最多 5 個詞，各自以不同顏色高亮。要搜含空格的整句，可用引號包住（「…」、"…" 或 “…”），或關閉此選項。</p>
+            </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="keep-highlights">關閉視窗後保留高亮</label>
+                <label class="switch"><input type="checkbox" id="keep-highlights" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">搜尋視窗關閉後，高亮仍留在頁面上：F3 或 Ctrl+G 跳下一個、Esc 清除。關閉此選項則視窗一關即清除。</p>
+            </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="in-page-shortcuts">頁內快捷鍵</label>
+                <label class="switch"><input type="checkbox" id="in-page-shortcuts" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">啟用 F3 / Ctrl+G / Esc 頁面按鍵。若與網站本身的快捷鍵衝突，可關閉。</p>
             </div>
           </section>
           <section class="options-card">
@@ -97,19 +140,29 @@ if (app) {
 }
 
 // --- DOM Element Selection ---
+const termColorDom = TERM_LABELS.map((_, i) => ({
+  color: document.querySelector<HTMLInputElement>(`#term-color-${i}`),
+  alpha: document.querySelector<HTMLInputElement>(`#term-alpha-${i}`),
+  alphaValue: document.querySelector<HTMLSpanElement>(`#term-alpha-value-${i}`),
+}));
+
 const dom = {
   themeSystem: document.querySelector<HTMLInputElement>("#theme-system"),
   themeLight: document.querySelector<HTMLInputElement>("#theme-light"),
   themeDark: document.querySelector<HTMLInputElement>("#theme-dark"),
   previewPane: document.getElementById("preview-pane"),
-  matchColor: document.querySelector<HTMLInputElement>("#match-color"),
-  matchAlpha: document.querySelector<HTMLInputElement>("#match-alpha"),
-  matchAlphaValue:
-    document.querySelector<HTMLSpanElement>("#match-alpha-value"),
   currentColor: document.querySelector<HTMLInputElement>("#current-color"),
   currentAlpha: document.querySelector<HTMLInputElement>("#current-alpha"),
   currentAlphaValue: document.querySelector<HTMLSpanElement>(
     "#current-alpha-value",
+  ),
+  matchVariants: document.querySelector<HTMLInputElement>("#match-variants"),
+  matchCase: document.querySelector<HTMLInputElement>("#match-case"),
+  multiTerm: document.querySelector<HTMLInputElement>("#multi-term"),
+  keepHighlights:
+    document.querySelector<HTMLInputElement>("#keep-highlights"),
+  inPageShortcuts: document.querySelector<HTMLInputElement>(
+    "#in-page-shortcuts",
   ),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
@@ -131,24 +184,36 @@ function hydrateUI(s: UserSettings) {
   if (dom.themeDark) dom.themeDark.checked = s.theme === Theme.Dark;
 
   // Colors
-  if (dom.matchColor) dom.matchColor.value = s.matchHighlight.hex;
-  if (dom.matchAlpha) dom.matchAlpha.value = s.matchHighlight.alpha.toString();
-  if (dom.matchAlphaValue)
-    dom.matchAlphaValue.textContent = formatAlpha(s.matchHighlight.alpha);
+  termColorDom.forEach((refs, i) => {
+    const color = s.matchHighlights[i] ?? DEFAULT_SETTINGS.matchHighlights[i];
+    if (refs.color) refs.color.value = color.hex;
+    if (refs.alpha) refs.alpha.value = color.alpha.toString();
+    if (refs.alphaValue) refs.alphaValue.textContent = formatAlpha(color.alpha);
+  });
   if (dom.currentColor) dom.currentColor.value = s.currentHighlight.hex;
   if (dom.currentAlpha)
     dom.currentAlpha.value = s.currentHighlight.alpha.toString();
   if (dom.currentAlphaValue)
     dom.currentAlphaValue.textContent = formatAlpha(s.currentHighlight.alpha);
+
+  // Behavior toggles
+  if (dom.matchVariants) dom.matchVariants.checked = s.matchVariants;
+  if (dom.matchCase) dom.matchCase.checked = s.matchCase;
+  if (dom.multiTerm) dom.multiTerm.checked = s.multiTerm;
+  if (dom.keepHighlights) dom.keepHighlights.checked = s.keepHighlights;
+  if (dom.inPageShortcuts) dom.inPageShortcuts.checked = s.inPageShortcuts;
+
   updatePreview(s);
 }
 
 function updatePreview(s: UserSettings) {
   if (!dom.previewPane) return;
-  dom.previewPane.style.setProperty(
-    "--preview-match-bg",
-    colorSettingToRgba(s.matchHighlight),
-  );
+  s.matchHighlights.forEach((color, i) => {
+    dom.previewPane?.style.setProperty(
+      `--preview-term-${i}`,
+      colorSettingToRgba(color),
+    );
+  });
   dom.previewPane.style.setProperty(
     "--preview-current-bg",
     colorSettingToRgba(s.currentHighlight),
@@ -170,19 +235,18 @@ function setupListeners() {
   const onColorChange = () => {
     const newSettings: Partial<UserSettings> = {};
 
-    if (dom.matchColor && dom.matchAlpha) {
-      newSettings.matchHighlight = {
-        hex: dom.matchColor.value,
-        alpha: dom.matchAlpha.valueAsNumber,
-      };
-    }
+    const base = currentSettings ?? DEFAULT_SETTINGS;
+    newSettings.matchHighlights = termColorDom.map((refs, i) => ({
+      hex: refs.color?.value ?? base.matchHighlights[i].hex,
+      alpha: refs.alpha?.valueAsNumber ?? base.matchHighlights[i].alpha,
+    }));
     if (dom.currentColor && dom.currentAlpha) {
       newSettings.currentHighlight = {
         hex: dom.currentColor.value,
         alpha: dom.currentAlpha.valueAsNumber,
       };
     }
-    updatePreview({ ...(currentSettings || DEFAULT_SETTINGS), ...newSettings });
+    updatePreview({ ...base, ...newSettings });
     debouncedSave(newSettings);
   };
 
@@ -193,14 +257,34 @@ function setupListeners() {
     debouncedSave({ theme });
   };
 
+  const onBehaviorChange = () => {
+    const partial: Partial<UserSettings> = {};
+    if (dom.matchVariants) partial.matchVariants = dom.matchVariants.checked;
+    if (dom.matchCase) partial.matchCase = dom.matchCase.checked;
+    if (dom.multiTerm) partial.multiTerm = dom.multiTerm.checked;
+    if (dom.keepHighlights)
+      partial.keepHighlights = dom.keepHighlights.checked;
+    if (dom.inPageShortcuts)
+      partial.inPageShortcuts = dom.inPageShortcuts.checked;
+    debouncedSave(partial);
+  };
+
   dom.themeSystem?.addEventListener("change", onThemeChange);
   dom.themeLight?.addEventListener("change", onThemeChange);
   dom.themeDark?.addEventListener("change", onThemeChange);
 
-  dom.matchColor?.addEventListener("input", onColorChange);
-  dom.matchAlpha?.addEventListener("input", onColorChange);
+  for (const refs of termColorDom) {
+    refs.color?.addEventListener("input", onColorChange);
+    refs.alpha?.addEventListener("input", onColorChange);
+  }
   dom.currentColor?.addEventListener("input", onColorChange);
   dom.currentAlpha?.addEventListener("input", onColorChange);
+
+  dom.matchVariants?.addEventListener("change", onBehaviorChange);
+  dom.matchCase?.addEventListener("change", onBehaviorChange);
+  dom.multiTerm?.addEventListener("change", onBehaviorChange);
+  dom.keepHighlights?.addEventListener("change", onBehaviorChange);
+  dom.inPageShortcuts?.addEventListener("change", onBehaviorChange);
 
   dom.resetAll?.addEventListener("click", () => {
     if (confirm("您確定要將所有設定重設為預設值嗎？")) {

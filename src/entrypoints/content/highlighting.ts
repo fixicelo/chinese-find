@@ -35,13 +35,17 @@ const MATCH_HIGHLIGHT_NAMES = [
 ];
 const CURRENT_HIGHLIGHT_NAME = "chinese-find-current";
 
-/** Background colors per term slot. Keep in sync with style.css. */
+/**
+ * Background colors per term slot, all driven by CSS variables set from
+ * user settings in {@link applyHighlightSettings}. Fallbacks mirror
+ * DEFAULT_SETTINGS. Keep in sync with style.css.
+ */
 const TERM_COLORS = [
-  "var(--chinese-find-match-bg, rgba(255, 240, 0, 0.4))",
-  "rgba(80, 190, 110, 0.45)",
-  "rgba(90, 160, 255, 0.45)",
-  "rgba(255, 120, 190, 0.45)",
-  "rgba(180, 130, 255, 0.45)",
+  "var(--chinese-find-match-bg, rgba(255, 234, 0, 0.5))",
+  "var(--chinese-find-match-bg-1, rgba(80, 190, 110, 0.45))",
+  "var(--chinese-find-match-bg-2, rgba(90, 160, 255, 0.45))",
+  "var(--chinese-find-match-bg-3, rgba(255, 120, 190, 0.45))",
+  "var(--chinese-find-match-bg-4, rgba(180, 130, 255, 0.45))",
 ];
 
 const supportsHighlightAPI =
@@ -94,10 +98,12 @@ export function mountHighlightContainer(container: HTMLElement): void {
  */
 export function applyHighlightSettings(settings: UserSettings): void {
   const root = document.documentElement;
-  root.style.setProperty(
-    "--chinese-find-match-bg",
-    colorSettingToRgba(settings.matchHighlight),
-  );
+  settings.matchHighlights.forEach((color, i) => {
+    root.style.setProperty(
+      i === 0 ? "--chinese-find-match-bg" : `--chinese-find-match-bg-${i}`,
+      colorSettingToRgba(color),
+    );
+  });
   root.style.setProperty(
     "--chinese-find-current-bg",
     colorSettingToRgba(settings.currentHighlight),
