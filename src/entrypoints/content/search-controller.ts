@@ -62,13 +62,32 @@ export function initSearchController(): void {
 
   initDomObserver();
 
-  // Clear highlights with Esc, mirroring the native find bar. Highlights
-  // intentionally survive popup close, so this is the in-page way out.
-  window.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && matches.length > 0) {
-      clearSearch();
-    }
-  });
+  // In-page keyboard control while results are active, mirroring the native
+  // find bar: F3 / Ctrl(Cmd)+G navigate, Esc clears. Highlights survive
+  // popup close, so this is how users keep working with them.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (matches.length === 0) return;
+
+      if (event.key === "Escape") {
+        clearSearch();
+        return;
+      }
+
+      const isNavKey =
+        event.key === "F3" ||
+        ((event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          event.key.toLowerCase() === "g");
+      if (isNavKey) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        navigate(event.shiftKey ? -1 : 1);
+      }
+    },
+    true,
+  );
 
   // Catch up on mutations that were skipped while the tab was hidden.
   document.addEventListener("visibilitychange", () => {
