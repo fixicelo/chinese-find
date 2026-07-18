@@ -1,38 +1,30 @@
-# Chinese-Find 繁簡易搜
+# 繁簡易搜 Chinese-Find
 
-**自動識別繁、簡、異體字，讓您的頁面搜尋（`Ctrl+F`）再無障礙。**
+增加瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的 繁體 / 簡體 / 異體 字結果。比如：搜尋「飛機」可找到「飞机」，搜尋「夠」亦可找到「够」。
 
-您是否曾在使用 `Ctrl+F` 搜尋網頁時，因為繁簡或異體字的差異而找不到想要的內容？這個瀏覽器擴充功能就是為解決了這個問題而生。它讓您輸入關鍵字，即可同時搜尋其對應的繁體、簡體及異體字。
+** 📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
 
----
+## ✨ 功能
 
-## ✨ 主要特色
+- **繁簡與異體字對應**：同一關鍵字同時匹配繁體、簡體及異體寫法
+- **多關鍵字搜尋**：以空格分隔（至多五個），各以不同顏色標示；以引號（`「…」` 或 `"…"`）括住則視為單一詞組
+- **整頁繁簡轉換**：透過右鍵選單或視窗按鈕，一鍵轉換整頁文字
+- **非侵入式高亮**：採用 CSS Custom Highlight API 由瀏覽器繪製，不修改頁面結構
+- **可自訂**：高亮顏色與快捷鍵行為皆可於設定頁調整
 
-- **智慧識別**：輸入關鍵字，即可同時搜尋其對應的繁體、簡體及異體字。
-- **自訂樣式**：您可以自由調整搜尋結果的背景顏色、透明度，以及當前匹配項的外框樣式。
-- **非破壞性**：不修改原始網頁結構達到高亮效果，確保網頁功能穩定不受影響。
-- **無縫整合**：透過您熟悉的 `Ctrl+F` 或自定義快捷鍵即可啟用。
-- **整頁轉換**：內建一鍵將整個網頁轉換為繁體或簡體中文的便利工具。
-- **開源**：所有程式碼皆公開於 GitHub，可供審查。
+## 📖 使用方式
 
-## 📖 使用教學
+1. 按 `Ctrl+Shift+F` 或點選工具列圖示開啟搜尋視窗
+2. 輸入關鍵字，`Enter` 跳至下一個結果
+3. 關閉視窗後高亮保留，可直接在頁面上繼續操作
 
-1. 按下 `Ctrl+F` 開啟搜尋面板。
-2. 輸入您想尋找的中文關鍵字。
-3. 按下 `Enter` 或面板上的箭頭按鈕，在匹配結果之間輕鬆跳轉。
+| 按鍵 | 功能 |
+| --- | --- |
+| `Ctrl+Shift+F` | 開啟搜尋視窗（可於瀏覽器快捷鍵設定變更） |
+| `Enter` / `Shift+Enter` | 視窗內：下一個／上一個 |
+| `F3` 或 `Ctrl+G` | 頁面上：下一個（加 `Shift` 反向） |
+| `Esc` | 頁面上：清除高亮 |
 
-## 🚀 未來計畫
-
-- **支援拼音搜尋**：加入透過輸入拼音來尋找對應漢字的功能。
-- **進階搜尋選項**：精確匹配 (區分字形)、正則表達式、區分英文字母大小寫、全詞匹配
-
-## 📥 安裝
-
-### 從瀏覽器商店安裝
-
-- [**Chrome**](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)
-- [**Edge**](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)
-- [**Firefox**](https://addons.mozilla.org/addon/chinese-find/)
 
 ## 🙏 特別鳴謝
 
