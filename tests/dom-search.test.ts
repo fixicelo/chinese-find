@@ -38,7 +38,7 @@ beforeEach(() => {
 
 describe("variant-aware matching", () => {
   it("finds Traditional text with a Simplified keyword", async () => {
-    document.body.innerHTML = "<p>繁簡易搜</p>";
+    document.body.innerHTML = "<p>支援頁面搜尋</p>";
     expect(texts(await search("搜寻"))).toEqual(["搜尋"]);
   });
 
