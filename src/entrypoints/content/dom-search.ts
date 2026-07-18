@@ -25,11 +25,11 @@ export type SearchOptions = {
  * non-idempotent chains (e.g. 機→机→几), so a single pass would leave the
  * keyword and page text in different states.
  */
-async function normalizeToFixedPoint(text: string): Promise<string> {
+function normalizeToFixedPoint(text: string): string {
   if (!converters.s) return text;
   let result = text;
   for (let i = 0; i < 3; i++) {
-    const next = await converters.s.convert(result);
+    const next = converters.s.convert(result);
     if (next === result) break;
     result = next;
   }
@@ -39,11 +39,11 @@ async function normalizeToFixedPoint(text: string): Promise<string> {
 /**
  * Normalizes a single character to its fixed-point form and returns it.
  */
-async function normalizeCharToFixedPoint(char: string): Promise<string> {
+function normalizeCharToFixedPoint(char: string): string {
   if (!converters.s) return char;
   let result = char;
   for (let i = 0; i < 3; i++) {
-    const next = await converters.s.convert(result);
+    const next = converters.s.convert(result);
     if (next === result) break;
     result = next;
   }
@@ -57,16 +57,17 @@ async function normalizeCharToFixedPoint(char: string): Promise<string> {
  * @param originalText The original text from the text node.
  * @returns An object containing the normalized text and the index map.
  */
-async function getNormalizedTextAndMap(
-  originalText: string,
-): Promise<{ normalizedText: string; sourceMap: number[] }> {
+function getNormalizedTextAndMap(originalText: string): {
+  normalizedText: string;
+  sourceMap: number[];
+} {
   if (!converters.s) {
     // If no converter, return original text and a 1:1 map
     const sourceMap = [...new Array(originalText.length).keys()];
     return { normalizedText: originalText, sourceMap };
   }
 
-  const normalizedText = await normalizeToFixedPoint(originalText);
+  const normalizedText = normalizeToFixedPoint(originalText);
 
   const sourceMap: number[] = new Array(normalizedText.length).fill(-1);
   let originalCodeUnitIndex = 0;
@@ -74,7 +75,7 @@ async function getNormalizedTextAndMap(
 
   const originalCharacters = Array.from(originalText);
   for (const originalChar of originalCharacters) {
-    const convertedChar = await normalizeCharToFixedPoint(originalChar);
+    const convertedChar = normalizeCharToFixedPoint(originalChar);
 
     // For each code unit in the convertedChar, map it back to the originalCodeUnitIndex
     for (let i = 0; i < convertedChar.length; i++) {
@@ -154,13 +155,12 @@ async function collectMatches(
   await ensureConverters();
   if (!converters.s) return [];
 
-  converters.s.setMode("one2one");
-  const normalizedKeyword = await normalizeToFixedPoint(
+  const normalizedKeyword = normalizeToFixedPoint(
     options.matchCase ? keyword : keyword.toLowerCase(),
   );
   if (!normalizedKeyword) return [];
 
-  const { normalizedText, sourceMap } = await getNormalizedTextAndMap(
+  const { normalizedText, sourceMap } = getNormalizedTextAndMap(
     options.matchCase ? originalText : originalText.toLowerCase(),
   );
 

@@ -49,12 +49,8 @@ export async function convertPage(
 
   // Convert each node's value.
   for (const node of nodes) {
-    try {
-      if (node.nodeValue) {
-        node.nodeValue = await converter.convert(node.nodeValue);
-      }
-    } catch (e) {
-      console.error("[ChineseFind] Failed to convert a text node:", e);
+    if (node.nodeValue) {
+      node.nodeValue = converter.convert(node.nodeValue);
     }
   }
 }

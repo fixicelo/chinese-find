@@ -150,7 +150,7 @@ async function convertInputText(
   if (!converter || !input || !input.value) return;
 
   try {
-    const convertedText = await converter.convert(input.value);
+    const convertedText = converter.convert(input.value);
     if (convertedText !== input.value) {
       input.value = convertedText;
       handleSearch();
