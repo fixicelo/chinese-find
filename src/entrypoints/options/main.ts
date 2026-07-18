@@ -302,13 +302,27 @@ function setupListeners() {
       updateSettings(DEFAULT_SETTINGS).then(hydrateUI);
     }
   });
-  dom.openShortcuts?.addEventListener("click", () => {
-    // Chrome and Firefox use different URLs for the shortcuts settings page
-    const isFirefox = navigator.userAgent.includes("Firefox");
-    if (isFirefox) {
-      browser.tabs.create({ url: "about:addons", active: true });
-    } else {
-      browser.tabs.create({ url: "chrome://extensions/shortcuts", active: true });
+  dom.openShortcuts?.addEventListener("click", async () => {
+    // Firefox refuses tabs.create for privileged about: pages; it has a
+    // dedicated API instead (Firefox 137+). Feature-detect it first so
+    // Chrome keeps using its shortcuts page URL.
+    const commands = browser.commands as typeof browser.commands & {
+      openShortcutSettings?: () => Promise<void>;
+    };
+    if (typeof commands?.openShortcutSettings === "function") {
+      await commands.openShortcutSettings();
+      return;
+    }
+    try {
+      await browser.tabs.create({
+        url: "chrome://extensions/shortcuts",
+        active: true,
+      });
+    } catch {
+      // Older Firefox: neither API nor privileged URL is available.
+      alert(
+        "請開啟 附加元件管理員（about:addons）→ 右上角齒輪選單 →「管理擴充套件快速鍵」",
+      );
     }
   });
 }
