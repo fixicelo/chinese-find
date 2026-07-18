@@ -1,6 +1,6 @@
 {
   "name": "chinese-find",
-  "description": "繁簡易搜：自動識別繁、簡、異體字，讓您的頁面搜尋（Ctrl+F）再無障礙。",
+  "description": "繁簡易搜：輸入關鍵字，即可找到頁面上所有對應的繁體/簡體/異體字結果。",
   "private": true,
   "version": "1.1.0",
   "type": "module",
@@ -36,12 +36,10 @@
   },
   "devDependencies": {
     "@wxt-dev/auto-icons": "^1.1.1",
+    "char_converter": "^1.0.6",
     "jsdom": "^29.1.1",
     "typescript": "^7.0.2",
     "vitest": "^4.1.10",
     "wxt": "^0.20.27"
-  },
-  "dependencies": {
-    "char_converter": "^1.0.6"
   }
 }

@@ -1,6 +1,6 @@
 # 繁簡易搜 Chinese-Find
 
-增加瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的 繁體 / 簡體 / 異體 字結果。比如：搜尋「飛機」可找到「飞机」，搜尋「夠」亦可找到「够」。
+增強瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的 繁體 / 簡體 / 異體 字結果。比如：搜尋「飛機」可找到「飞机」，搜尋「夠」亦可找到「够」。
 
 ** 📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
 

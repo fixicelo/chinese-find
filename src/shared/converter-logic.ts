@@ -8,7 +8,7 @@
  * here on first use. Pages that never search or convert pay nothing.
  */
 
-export type ConversionTarget = "v2s" | "v2t";
+type ConversionTarget = "v2s" | "v2t";
 
 type MappingTable = Record<string, string[]>;
 
@@ -34,8 +34,6 @@ export class CharConverter {
     return result;
   }
 }
-
-export type ConverterInstance = CharConverter;
 
 /** Short keys for the two conversion directions. */
 export type ConverterKey = "s" | "t";

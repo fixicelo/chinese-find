@@ -35,7 +35,7 @@ export type SearchOptions = {
 export const MAX_MATCHES = 5000;
 
 /** Maximum number of simultaneously highlighted terms. */
-export const MAX_TERMS = 5;
+const MAX_TERMS = 5;
 
 /**
  * A single match: the DOM Range plus the index of the search term that

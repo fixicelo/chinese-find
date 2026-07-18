@@ -19,7 +19,7 @@ export default defineConfig({
   },
   manifest: ({ manifestVersion }) => ({
     name: "繁簡易搜",
-    description: "自動識別繁、簡、異體字，讓您的頁面搜尋（Ctrl+F）再無障礙。",
+    description: "輸入關鍵字，即可找到頁面上所有對應的繁體/簡體/異體字結果。",
     permissions: ["activeTab", "storage", "contextMenus"],
     // host_permissions: ["<all_urls>"],
     action: {

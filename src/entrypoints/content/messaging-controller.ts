@@ -14,7 +14,6 @@ import {
  * - `onMessage` handles one-shot messages from the background script
  *   (context menu, PING, etc.).
  * - `onConnect` handles the popup port for bidirectional communication.
- *   When the popup disconnects (closes), highlights are cleared.
  */
 export function registerMessaging(): void {
   // ------------------------------------------------------------------
@@ -39,15 +38,8 @@ export function registerMessaging(): void {
       return;
     }
 
-    switch (message.type) {
-      case "chinese-find-open-with-query":
-        if (typeof message.query === "string") {
-          return applySearchKeyword(message.query);
-        }
-        return;
-
-      case "PING":
-        return Promise.resolve("PONG");
+    if (message.type === "PING") {
+      return Promise.resolve("PONG");
     }
   });
 

@@ -18,7 +18,6 @@ import {
   type SearchOptions,
 } from "./dom-search";
 import * as highlight from "./highlighting";
-import { mountHighlightContainer } from "./highlighting";
 
 // ============================================================================
 // Module State
@@ -266,7 +265,7 @@ function parseSearchTerms(raw: string): string[] {
 async function runSearch(isAutomatic = false): Promise<void> {
   if (!document.body) return;
 
-  mountHighlightContainer(highlightContainer);
+  highlight.mountHighlightContainer(highlightContainer);
 
   const keyword = currentKeyword;
   if (!keyword.trim()) {
