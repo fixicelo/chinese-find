@@ -202,6 +202,13 @@ body {
   white-space: nowrap;
 }
 
+.popup-hint {
+  margin: 0.5rem 0 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+  text-align: center;
+}
+
 .input-nav {
   display: flex;
   gap: 2px;

@@ -190,7 +190,7 @@ async function main(): Promise<void> {
       active: true,
       currentWindow: true,
     });
-    if (tab?.id) {
+    if (tab?.id && (await isContentScriptAlive(tab.id))) {
       port = browser.tabs.connect(tab.id, { name: "chinese-find-popup" });
 
       // Listen for responses from content script
@@ -210,10 +210,16 @@ async function main(): Promise<void> {
       // Request previous search state
       sendToContentScript({ type: "get-state" });
     } else {
-      showWarningBanner();
+      // activeTab grants access to the URL of the tab the user invoked us on.
+      const url = tab?.url ?? "";
+      const canReload = /^(https?|file):/i.test(url);
+      showWarningBanner(
+        canReload ? "請重新整理頁面以啟用擴充功能" : "此頁面不支援擴充功能",
+        canReload,
+      );
     }
   } catch {
-    showWarningBanner();
+    showWarningBanner("請重新整理頁面以啟用擴充功能", true);
   }
 
   // Focus + select all for easy replacement
@@ -223,8 +229,25 @@ async function main(): Promise<void> {
   }
 }
 
-function showWarningBanner(): void {
+/**
+ * Probes the content script. It answers PING from any supported page; a
+ * rejection means the page is restricted or was loaded before install.
+ */
+async function isContentScriptAlive(tabId: number): Promise<boolean> {
+  try {
+    const res = await browser.tabs.sendMessage(tabId, { type: "PING" });
+    return res === "PONG";
+  } catch {
+    return false;
+  }
+}
+
+function showWarningBanner(message: string, showReload: boolean): void {
   const banner = document.getElementById("warning-banner");
+  const text = document.getElementById("warning-text");
+  const reload = document.getElementById("popup-reload");
+  if (text) text.textContent = message;
+  if (reload) reload.toggleAttribute("hidden", !showReload);
   if (banner) {
     banner.style.display = "flex";
   }
