@@ -1,16 +1,17 @@
 # 繁簡易搜 Chinese-Find
 
-增強瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的 繁體 / 簡體 / 異體 字結果。比如：搜尋「飛機」可找到「飞机」，搜尋「夠」亦可找到「够」。
+增強瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的繁體、簡體及異體寫法。比如：搜尋「線」可找到「線」、「线」、「綫」。
 
 ** 📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
 
 ## ✨ 功能
 
-- **繁簡與異體字對應**：同一關鍵字同時匹配繁體、簡體及異體寫法
+- **繁簡異體寫法**：同一關鍵字同時匹配繁體、簡體及異體寫法
 - **多關鍵字搜尋**：以空格分隔（至多五個），各以不同顏色標示；以引號（`「…」` 或 `"…"`）括住則視為單一詞組
 - **整頁繁簡轉換**：透過右鍵選單或視窗按鈕，一鍵轉換整頁文字
-- **非侵入式高亮**：採用 CSS Custom Highlight API 由瀏覽器繪製，不修改頁面結構
-- **可自訂**：高亮顏色與快捷鍵行為皆可於設定頁調整
+- **可自訂**：高亮顏色與快捷鍵行為（想改為`Ctrl+F`？）皆可於設定頁調整
+- **非侵入式高亮**：不修改原始網頁結構達到高亮效果，確保網頁功能穩定不受影響
+- **開源**：所有程式碼皆公開於 GitHub，可供審查
 
 ## 📖 使用方式
 
