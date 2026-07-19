@@ -1,8 +1,10 @@
 # 繁簡易搜 Chinese-Find
 
+繁體中文｜[English](./README.en.md)
+
 增強瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的繁體、簡體及異體寫法。比如：搜尋「線」可找到「線」、「线」、「綫」。
 
-** 📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
+**📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
 
 ## ✨ 功能
 
