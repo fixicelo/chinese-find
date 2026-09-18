@@ -161,6 +161,16 @@ export async function getSettings(): Promise<UserSettings> {
 }
 
 /**
+ * Serializes read-modify-write updates within this context.
+ *
+ * `updateSettings` reads the full settings object and then writes it back. If
+ * two callers overlap, they can both read the same old value and the second
+ * write silently drops the first caller's fields. Chaining writes avoids that
+ * race for all callers sharing this module instance.
+ */
+let settingsWriteQueue: Promise<unknown> = Promise.resolve();
+
+/**
  * Updates and saves settings (partial update).
  *
  * @param partial - The settings fields to update.
@@ -169,13 +179,19 @@ export async function getSettings(): Promise<UserSettings> {
  * @example
  * await updateSettings({ theme: Theme.Dark });
  */
-export async function updateSettings(
+export function updateSettings(
   partial: Partial<UserSettings>,
 ): Promise<UserSettings> {
-  const current = await getSettings();
-  const next = { ...current, ...partial };
-  await browser.storage.sync.set({ [STORAGE_KEY]: next });
-  return next;
+  const write = async (): Promise<UserSettings> => {
+    const current = await getSettings();
+    const next = { ...current, ...partial };
+    await browser.storage.sync.set({ [STORAGE_KEY]: next });
+    return next;
+  };
+
+  const queued = settingsWriteQueue.then(write, write);
+  settingsWriteQueue = queued.catch(() => undefined);
+  return queued;
 }
 
 /**

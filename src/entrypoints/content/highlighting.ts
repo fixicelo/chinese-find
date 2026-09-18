@@ -13,10 +13,19 @@
  * All rendering is coalesced through a single requestAnimationFrame slot
  * that always paints the *latest* state, so rapid render requests can never
  * paint stale matches.
+ *
+ * Styling never touches the page's DOM. A single constructable stylesheet
+ * (with the user's colors baked into the rules) is lazily adopted into
+ * `document.adoptedStyleSheets` when highlights are first painted and
+ * removed again on clear. There are no CSS custom properties, no injected
+ * <style> elements, and no markup on <html>. Only browsers old enough to
+ * lack both the Highlight API and adoptedStyleSheets get a real <style>
+ * element as a last resort, and even that is removed on clear.
  */
 
 import {
   colorSettingToRgba,
+  DEFAULT_SETTINGS,
   type UserSettings,
 } from "../../shared/settings-logic";
 import type { SearchMatch } from "./dom-search";
@@ -35,21 +44,10 @@ const MATCH_HIGHLIGHT_NAMES = [
 ];
 const CURRENT_HIGHLIGHT_NAME = "chinese-find-current";
 
-/**
- * Background colors per term slot, all driven by CSS variables set from
- * user settings in {@link applyHighlightSettings}. Fallbacks mirror
- * DEFAULT_SETTINGS. Keep in sync with style.css.
- */
-const TERM_COLORS = [
-  "var(--chinese-find-match-bg, rgba(255, 234, 0, 0.5))",
-  "var(--chinese-find-match-bg-1, rgba(80, 190, 110, 0.45))",
-  "var(--chinese-find-match-bg-2, rgba(90, 160, 255, 0.45))",
-  "var(--chinese-find-match-bg-3, rgba(255, 120, 190, 0.45))",
-  "var(--chinese-find-match-bg-4, rgba(180, 130, 255, 0.45))",
-];
-
 const supportsHighlightAPI =
-  typeof CSS !== "undefined" && "highlights" in CSS;
+  typeof CSS !== "undefined" &&
+  "highlights" in CSS &&
+  typeof Highlight !== "undefined";
 
 /**
  * Whether highlights depend on viewport geometry (overlay fallback only).
@@ -64,8 +62,14 @@ export const needsViewportTracking = !supportsHighlightAPI;
 let lastMatches: SearchMatch[] = [];
 let lastCurrentIndex = -1;
 
+// Persistent registry objects for the Highlight API path.
+let registryBuckets: Highlight[] | null = null;
+let registryCurrent: Highlight | null = null;
+let registryMatches: SearchMatch[] | null = null;
+let registryCurrentIndex = -1;
+
 // ============================================================================
-// Container & Settings
+// Overlay Container
 // ============================================================================
 
 /**
@@ -91,23 +95,120 @@ export function mountHighlightContainer(container: HTMLElement): void {
   }
 }
 
+// ============================================================================
+// Stylesheet
+// ============================================================================
+
+const supportsConstructableSheets =
+  typeof CSSStyleSheet !== "undefined" && "replaceSync" in CSSStyleSheet.prototype;
+const supportsDocumentAdoption =
+  typeof document !== "undefined" && "adoptedStyleSheets" in document;
+
+let settingsSheet: CSSStyleSheet | null = null;
+let fallbackStyleElement: HTMLStyleElement | null = null;
+let currentRulesText = buildHighlightRules(DEFAULT_SETTINGS);
+
 /**
- * Applies highlight color settings to CSS variables. Both rendering paths
- * read colors from these variables.
+ * Builds the full rule text for both rendering paths plus the locate
+ * pulse, with the user's colors baked in. No CSS custom properties, so
+ * nothing needs to be set on any element for colors to apply.
+ */
+function buildHighlightRules(settings: UserSettings): string {
+  const termColors = settings.matchHighlights.map(colorSettingToRgba);
+  const currentColor = colorSettingToRgba(settings.currentHighlight);
+
+  const rules = MATCH_HIGHLIGHT_NAMES.map(
+    (name, i) =>
+      `::highlight(${name}) { background-color: ${
+        termColors[i % termColors.length]
+      }; }`,
+  );
+  rules.push(
+    `::highlight(${CURRENT_HIGHLIGHT_NAME}) { background-color: ${currentColor}; }`,
+  );
+
+  // Overlay fallback path (kept visually equivalent to ::highlight).
+  rules.push(
+    `.chinese-find-highlight { background: ${termColors[0]}; pointer-events: none; position: relative; z-index: 9999; }`,
+  );
+  termColors.slice(1).forEach((color, i) => {
+    rules.push(`.chinese-find-highlight.k${i + 1} { background: ${color}; }`);
+  });
+  rules.push(`.chinese-find-highlight.current { background: ${currentColor}; }`);
+
+  // Locate pulse: a ring that shrinks onto the current match.
+  rules.push(
+    `.chinese-find-pulse { border: 3px solid ${currentColor}; border-radius: 6px; box-shadow: 0 0 12px ${currentColor}; opacity: 0; animation: chinese-find-pulse 620ms cubic-bezier(0.22, 1, 0.36, 1) forwards; }`,
+    `@keyframes chinese-find-pulse { 0% { transform: scale(3.5); opacity: 0; } 25% { opacity: 1; } 80% { opacity: 1; } 100% { transform: scale(1); opacity: 0; } }`,
+  );
+
+  return rules.join("\n");
+}
+
+/** Creates (once) and returns the constructable stylesheet. */
+function getSettingsSheet(): CSSStyleSheet | null {
+  if (!supportsConstructableSheets) return null;
+  if (settingsSheet) return settingsSheet;
+  try {
+    settingsSheet = new CSSStyleSheet();
+    settingsSheet.replaceSync(currentRulesText);
+  } catch {
+    settingsSheet = null;
+  }
+  return settingsSheet;
+}
+
+/**
+ * Makes the highlight styles active on the page. With constructable
+ * stylesheets the document adopts the shared sheet (no DOM nodes involved);
+ * otherwise a real <style> element is used, created only on demand.
+ */
+function adoptSettingsSheet(): void {
+  const sheet = getSettingsSheet();
+  if (sheet && supportsDocumentAdoption) {
+    if (!document.adoptedStyleSheets.includes(sheet)) {
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+    }
+    return;
+  }
+  if (!sheet) {
+    if (!fallbackStyleElement) {
+      fallbackStyleElement = document.createElement("style");
+      fallbackStyleElement.id = "chinese-find-styles";
+      (document.head ?? document.documentElement).appendChild(
+        fallbackStyleElement,
+      );
+    }
+    fallbackStyleElement.textContent = currentRulesText;
+  }
+}
+
+/** Removes all extension styles from the page (document and DOM). */
+function removeSettingsSheet(): void {
+  if (
+    settingsSheet &&
+    supportsDocumentAdoption &&
+    document.adoptedStyleSheets.includes(settingsSheet)
+  ) {
+    document.adoptedStyleSheets = document.adoptedStyleSheets.filter(
+      (sheet) => sheet !== settingsSheet,
+    );
+  }
+  fallbackStyleElement?.remove();
+  fallbackStyleElement = null;
+}
+
+/**
+ * Applies highlight color settings by regenerating the rules with the new
+ * colors baked in. The sheet is inert until adopted (see
+ * {@link adoptSettingsSheet}), so this can run at any time without leaving
+ * a footprint.
  * @param settings The user settings for highlighting.
  */
 export function applyHighlightSettings(settings: UserSettings): void {
-  const root = document.documentElement;
-  settings.matchHighlights.forEach((color, i) => {
-    root.style.setProperty(
-      i === 0 ? "--chinese-find-match-bg" : `--chinese-find-match-bg-${i}`,
-      colorSettingToRgba(color),
-    );
-  });
-  root.style.setProperty(
-    "--chinese-find-current-bg",
-    colorSettingToRgba(settings.currentHighlight),
-  );
+  currentRulesText = buildHighlightRules(settings);
+  settingsSheet?.replaceSync(currentRulesText);
+  if (fallbackStyleElement) fallbackStyleElement.textContent = currentRulesText;
 }
 
 // ============================================================================
@@ -116,35 +217,32 @@ export function applyHighlightSettings(settings: UserSettings): void {
 
 /**
  * `::highlight()` rules do not pierce shadow boundaries, so every shadow
- * root containing matches gets a copy of the rules via adoptedStyleSheets.
- * Keep in sync with the document-level rules in style.css. The CSS custom
- * properties themselves inherit across shadow boundaries.
+ * root containing matches gets the shared settings sheet via
+ * adoptedStyleSheets. The sheet already carries the current user colors;
+ * applyHighlightSettings keeps it in sync.
  */
-const SHADOW_HIGHLIGHT_RULES = [
-  ...MATCH_HIGHLIGHT_NAMES.map(
-    (name, i) =>
-      `::highlight(${name}) { background-color: ${TERM_COLORS[i]}; }`,
-  ),
-  `::highlight(${CURRENT_HIGHLIGHT_NAME}) { background-color: var(--chinese-find-current-bg, rgba(255, 150, 0, 0.6)); }`,
-].join("\n");
 
-let shadowSheet: CSSStyleSheet | null = null;
 const styledShadowRoots = new WeakSet<ShadowRoot>();
 
-/** Injects ::highlight styles into the shadow root owning a range, once. */
+/** Adopts the shared settings sheet into the shadow root owning a range, once. */
 function ensureShadowHighlightStyles(range: Range): void {
   const root = range.startContainer.getRootNode();
   if (!(root instanceof ShadowRoot) || styledShadowRoots.has(root)) return;
+  const sheet = getSettingsSheet();
+  if (!sheet) return;
   try {
-    if (!shadowSheet) {
-      shadowSheet = new CSSStyleSheet();
-      shadowSheet.replaceSync(SHADOW_HIGHLIGHT_RULES);
-    }
-    root.adoptedStyleSheets = [...root.adoptedStyleSheets, shadowSheet];
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
     styledShadowRoots.add(root);
   } catch {
     // Constructable stylesheets unavailable; shadow matches stay unstyled.
   }
+}
+
+function resetRegistryState(): void {
+  registryBuckets = null;
+  registryCurrent = null;
+  registryMatches = null;
+  registryCurrentIndex = -1;
 }
 
 /** Removes every extension entry from the highlight registry. */
@@ -153,46 +251,107 @@ function clearHighlightRegistry(): void {
     CSS.highlights.delete(name);
   }
   CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+  resetRegistryState();
 }
 
-/** Registers all matches with the CSS Custom Highlight API. */
+function setRegistryEntry(name: string, highlight: Highlight): void {
+  if (highlight.size > 0) {
+    CSS.highlights.set(name, highlight);
+  } else {
+    CSS.highlights.delete(name);
+  }
+}
+
+function syncHighlightRegistry(): void {
+  if (registryBuckets === null || registryCurrent === null) return;
+  registryBuckets.forEach((bucket, i) => {
+    setRegistryEntry(MATCH_HIGHLIGHT_NAMES[i], bucket);
+  });
+  setRegistryEntry(CURRENT_HIGHLIGHT_NAME, registryCurrent);
+}
+
+function rebuildHighlightRegistry(): void {
+  const buckets = MATCH_HIGHLIGHT_NAMES.map(() => {
+    const highlight = new Highlight();
+    highlight.priority = 1;
+    return highlight;
+  });
+  const current = new Highlight();
+  current.priority = 2;
+
+  for (let i = 0; i < lastMatches.length; i++) {
+    const match = lastMatches[i];
+    ensureShadowHighlightStyles(match.range);
+    if (i === lastCurrentIndex) {
+      current.add(match.range);
+    } else {
+      buckets[match.term % MATCH_HIGHLIGHT_NAMES.length].add(match.range);
+    }
+  }
+
+  registryBuckets = buckets;
+  registryCurrent = current;
+  registryMatches = lastMatches;
+  registryCurrentIndex = lastCurrentIndex;
+  syncHighlightRegistry();
+}
+
+function updateHighlightRegistryIncrementally(
+  previousIndex: number,
+  nextIndex: number,
+): void {
+  if (registryBuckets === null || registryCurrent === null) return;
+
+  const previous =
+    previousIndex >= 0 && previousIndex < lastMatches.length
+      ? lastMatches[previousIndex]
+      : undefined;
+  const next =
+    nextIndex >= 0 && nextIndex < lastMatches.length
+      ? lastMatches[nextIndex]
+      : undefined;
+
+  if (previous) {
+    registryCurrent.delete(previous.range);
+    registryBuckets[
+      previous.term % MATCH_HIGHLIGHT_NAMES.length
+    ].add(previous.range);
+  }
+
+  if (next) {
+    registryBuckets[next.term % MATCH_HIGHLIGHT_NAMES.length].delete(
+      next.range,
+    );
+    registryCurrent.add(next.range);
+  }
+
+  registryCurrentIndex = nextIndex;
+  syncHighlightRegistry();
+}
+
+/** Registers or updates matches with the CSS Custom Highlight API. */
 function updateHighlightRegistry(): void {
   if (lastMatches.length === 0) {
     clearHighlightRegistry();
     return;
   }
 
-  const buckets = MATCH_HIGHLIGHT_NAMES.map(() => {
-    const highlight = new Highlight();
-    highlight.priority = 1;
-    return highlight;
-  });
-  const currentHighlight = new Highlight();
-  currentHighlight.priority = 2;
-
-  for (let i = 0; i < lastMatches.length; i++) {
-    const match = lastMatches[i];
-    ensureShadowHighlightStyles(match.range);
-    if (i === lastCurrentIndex) {
-      currentHighlight.add(match.range);
-    } else {
-      buckets[match.term % MATCH_HIGHLIGHT_NAMES.length].add(match.range);
-    }
+  if (registryMatches !== lastMatches) {
+    rebuildHighlightRegistry();
+    return;
   }
 
-  MATCH_HIGHLIGHT_NAMES.forEach((name, i) => {
-    if (buckets[i].size > 0) {
-      CSS.highlights.set(name, buckets[i]);
-    } else {
-      CSS.highlights.delete(name);
-    }
-  });
-  if (currentHighlight.size > 0) {
-    CSS.highlights.set(CURRENT_HIGHLIGHT_NAME, currentHighlight);
-  } else {
-    CSS.highlights.delete(CURRENT_HIGHLIGHT_NAME);
+  if (registryCurrentIndex === lastCurrentIndex) {
+    syncHighlightRegistry();
+    return;
   }
+
+  updateHighlightRegistryIncrementally(
+    registryCurrentIndex,
+    lastCurrentIndex,
+  );
 }
+
 
 // ============================================================================
 // Overlay fallback path
@@ -368,6 +527,7 @@ export function renderHighlights(
 ): void {
   lastMatches = matches;
   lastCurrentIndex = currentIndex;
+  adoptSettingsSheet();
   scheduleRender(container);
 }
 
@@ -377,6 +537,7 @@ export function renderHighlights(
  */
 export function handleViewportChange(container: HTMLElement): void {
   if (supportsHighlightAPI) return;
+  adoptSettingsSheet();
   scheduleRender(container);
 }
 
@@ -396,6 +557,7 @@ export function clearAllHighlights(
   }
   container.innerHTML = "";
   removePulse();
+  removeSettingsSheet();
   resetState();
 }
 

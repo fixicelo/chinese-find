@@ -52,6 +52,41 @@ describe("variant-aware matching", () => {
     expect(texts(await search("飞机"))).toEqual(["飛機"]);
   });
 
+  it("folds cyclic variants symmetrically", async () => {
+    const pairs = [
+      ["誖", "悖"],
+      ["悖", "誖"],
+    ] as const;
+    for (const [needle, haystack] of pairs) {
+      document.body.innerHTML = `<p>${haystack}</p>`;
+      expect(texts(await search(needle))).toEqual([haystack]);
+    }
+  });
+
+  it("covers Traditional-only simplified variants", async () => {
+    const pairs = [
+      ["岡", "岗"],
+      ["岗", "岡"],
+      ["間", "闲"],
+      ["闲", "間"],
+      ["伕", "夫"],
+      ["夫", "伕"],
+      ["揹", "背"],
+      ["背", "揹"],
+    ] as const;
+    for (const [needle, haystack] of pairs) {
+      document.body.innerHTML = `<p>${haystack}</p>`;
+      expect(texts(await search(needle))).toEqual([haystack]);
+    }
+  });
+
+  it("does not merge unrelated characters", async () => {
+    document.body.innerHTML = "<p>网</p>";
+    expect(await search("岡")).toEqual([]);
+    document.body.innerHTML = "<p>岡</p>";
+    expect(await search("网")).toEqual([]);
+  });
+
   it("matches case-insensitively by default", async () => {
     document.body.innerHTML = "<p>Hello World</p>";
     expect(texts(await search("hello"))).toEqual(["Hello"]);
@@ -155,6 +190,70 @@ describe("limits and cancellation", () => {
     document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES + 500)}</p>`;
     const matches = await search("x");
     expect(matches.length).toBe(MAX_MATCHES);
+  });
+
+  it("does not let hidden matches consume the visible cap", async () => {
+    const originalGetClientRects = Range.prototype.getClientRects;
+    const emptyRects = [] as unknown as DOMRectList;
+    (emptyRects as unknown as { item: (i: number) => DOMRect | null }).item =
+      () => null;
+
+    Range.prototype.getClientRects = function getClientRects(
+      this: Range,
+    ): DOMRectList {
+      const container = this.commonAncestorContainer;
+      const element =
+        container.nodeType === Node.ELEMENT_NODE
+          ? (container as Element)
+          : container.parentElement;
+      if (element?.closest(".hidden-test")) {
+        return emptyRects;
+      }
+      return originalGetClientRects.call(this);
+    };
+
+    try {
+      document.body.innerHTML =
+        `<div class="hidden-test">${"x ".repeat(MAX_MATCHES + 100)}</div>` +
+        "<p>x</p>";
+      expect(texts(await search("x"))).toEqual(["x"]);
+    } finally {
+      Range.prototype.getClientRects = originalGetClientRects;
+    }
+  });
+
+  it("ignores CSS-hidden text when the layout engine reports a box", async () => {
+    document.body.innerHTML =
+      '<div style="display:none"><p>needle</p></div>' +
+      '<div style="visibility:hidden"><p>needle</p></div>' +
+      '<div style="opacity:0"><p>needle</p></div>' +
+      "<p>needle</p>";
+    expect(texts(await search("needle"))).toEqual(["needle"]);
+  });
+
+  it("ignores fully clipped text", async () => {
+    document.body.innerHTML =
+      '<p style="position:absolute; clip:rect(0px,0px,0px,0px)">needle</p>';
+    expect(texts(await search("needle"))).toEqual([]);
+  });
+
+  it("ignores layout boxes outside the document bounds", async () => {
+    const originalGetClientRects = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = function getClientRects(): DOMRectList {
+      const rect = new DOMRect(-200, 0, 10, 10);
+      const list = [rect] as unknown as DOMRectList;
+      (list as unknown as { item: (i: number) => DOMRect | null }).item = (
+        i: number,
+      ) => (i === 0 ? rect : null);
+      return list;
+    };
+
+    try {
+      document.body.innerHTML = "<p>needle</p>";
+      expect(await search("needle")).toEqual([]);
+    } finally {
+      Range.prototype.getClientRects = originalGetClientRects;
+    }
   });
 
   it("stops early when cancelled", async () => {

@@ -238,6 +238,33 @@ function applyTheme(theme: Theme) {
   }
 }
 
+// --- Settings Save Queue ---
+
+/** Pending partial updates accumulated between debounced persists. */
+let pendingSettings: Partial<UserSettings> = {};
+
+const flushSettings = debounce(() => {
+  const partial = pendingSettings;
+  pendingSettings = {};
+  if (Object.keys(partial).length === 0) return;
+
+  updateSettings(partial)
+    .then(() => showSaveStatus("已儲存"))
+    .catch((err) => {
+      console.error("[ChineseFind] Failed to save settings", err);
+      showSaveStatus("儲存失敗!", true);
+    });
+}, 300);
+
+/**
+ * Queues a settings change. Different partials made within the debounce
+ * window are merged instead of overwriting each other.
+ */
+function queueSettingsSave(partial: Partial<UserSettings>): void {
+  pendingSettings = { ...pendingSettings, ...partial };
+  flushSettings();
+}
+
 // --- Event Listeners Setup ---
 
 function setupListeners() {
@@ -256,14 +283,14 @@ function setupListeners() {
       };
     }
     updatePreview({ ...base, ...newSettings });
-    debouncedSave(newSettings);
+    queueSettingsSave(newSettings);
   };
 
   const onThemeChange = () => {
     let theme = Theme.System;
     if (dom.themeLight?.checked) theme = Theme.Light;
     if (dom.themeDark?.checked) theme = Theme.Dark;
-    debouncedSave({ theme });
+    queueSettingsSave({ theme });
   };
 
   const onBehaviorChange = () => {
@@ -276,7 +303,7 @@ function setupListeners() {
     if (dom.inPageShortcuts)
       partial.inPageShortcuts = dom.inPageShortcuts.checked;
     if (dom.locatePulse) partial.locatePulse = dom.locatePulse.checked;
-    debouncedSave(partial);
+    queueSettingsSave(partial);
   };
 
   dom.themeSystem?.addEventListener("change", onThemeChange);
@@ -297,9 +324,21 @@ function setupListeners() {
   dom.inPageShortcuts?.addEventListener("change", onBehaviorChange);
   dom.locatePulse?.addEventListener("change", onBehaviorChange);
 
-  dom.resetAll?.addEventListener("click", () => {
-    if (confirm("您確定要將所有設定重設為預設值嗎？")) {
-      updateSettings(DEFAULT_SETTINGS).then(hydrateUI);
+  dom.resetAll?.addEventListener("click", async () => {
+    if (!confirm("您確定要將所有設定重設為預設值嗎？")) return;
+
+    // Drop pending edits so an older debounced partial cannot overwrite the
+    // reset shortly after it is applied.
+    flushSettings.cancel();
+    pendingSettings = {};
+
+    try {
+      const settings = await updateSettings(DEFAULT_SETTINGS);
+      hydrateUI(settings);
+      showSaveStatus("已重設");
+    } catch (err) {
+      console.error("[ChineseFind] Failed to reset settings", err);
+      showSaveStatus("重設失敗!", true);
     }
   });
   dom.openShortcuts?.addEventListener("click", async () => {
@@ -326,15 +365,6 @@ function setupListeners() {
     }
   });
 }
-
-const debouncedSave = debounce((partial: Partial<UserSettings>) => {
-  updateSettings(partial)
-    .then(() => showSaveStatus("已儲存"))
-    .catch((err) => {
-      console.error("[ChineseFind] Failed to save settings", err);
-      showSaveStatus("儲存失敗!", true);
-    });
-}, 300);
 
 let saveStatusTimeout: number;
 function showSaveStatus(message: string, isError = false) {

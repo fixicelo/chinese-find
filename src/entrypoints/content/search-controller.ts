@@ -69,6 +69,8 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
 let domObserver: MutationObserver | null = null;
 /** Set when a mutation arrives while the tab is hidden; searched on return. */
 let pendingHiddenRefresh = false;
+/** Non-zero while page conversion is rewriting text nodes. */
+let observerSuspendedCount = 0;
 const debouncedObserverSearch = debounce(() => {
   if (!currentKeyword) return;
   if (document.hidden) {
@@ -78,17 +80,37 @@ const debouncedObserverSearch = debounce(() => {
   void runSearch(true);
 }, 500);
 
+/**
+ * Temporarily ignores DOM mutations. Used while page conversion rewrites
+ * text: the caller refreshes the search explicitly, and replaying the
+ * conversion mutations would otherwise schedule a duplicate search.
+ */
+export function suspendDomObserver(): void {
+  observerSuspendedCount++;
+}
+
+/** Resumes mutation handling and discards mutations queued while suspended. */
+export function resumeDomObserver(): void {
+  if (observerSuspendedCount === 0) return;
+  observerSuspendedCount--;
+  if (observerSuspendedCount === 0) {
+    domObserver?.takeRecords();
+  }
+}
+
 // ============================================================================
 // Initialization
 // ============================================================================
 
-export function initSearchController(): void {
+let initializationPromise: Promise<void> | null = null;
+let initialized = false;
+
+async function initSearchController(): Promise<void> {
   highlightContainer = highlight.initHighlightContainer();
 
-  void getSettings().then((settings) => {
-    highlight.applyHighlightSettings(settings);
-    applyBehaviorSettings(settings);
-  });
+  const settings = await getSettings();
+  highlight.applyHighlightSettings(settings);
+  applyBehaviorSettings(settings);
 
   subscribeToSettings((settings) => {
     highlight.applyHighlightSettings(settings);
@@ -149,6 +171,25 @@ export function initSearchController(): void {
       capture: true,
     });
   }
+
+  initialized = true;
+}
+
+/**
+ * Initializes the search controller on first use. Content scripts are
+ * injected on every page, but most pages never open the extension; deferring
+ * storage reads and listeners until the first popup/context-menu interaction
+ * keeps idle pages quiet.
+ */
+export function ensureSearchController(): Promise<void> {
+  if (!initializationPromise) {
+    initializationPromise = initSearchController().catch((error) => {
+      initializationPromise = null;
+      initialized = false;
+      throw error;
+    });
+  }
+  return initializationPromise;
 }
 
 // ============================================================================
@@ -213,6 +254,9 @@ export async function refreshSearch(): Promise<{
   count: number;
   index: number;
 }> {
+  // A direct refresh supersedes any mutation-triggered search queued before
+  // or during the page rewrite.
+  debouncedObserverSearch.cancel();
   if (currentKeyword) {
     await runSearch(true);
   }
@@ -223,7 +267,12 @@ export async function refreshSearch(): Promise<{
  * Clears all highlights and resets search state.
  */
 export function clearSearch(): void {
+  // Invalidate in-flight searches. Without this bump, a search that resolves
+  // after clearing would pass the generation check in runSearch() and render
+  // stale matches back onto the page.
+  searchGeneration++;
   currentKeyword = "";
+  pendingHiddenRefresh = false;
   highlight.clearAllHighlights(highlightContainer, () => {
     matches = [];
     currentIndex = -1;
@@ -236,6 +285,8 @@ export function clearSearch(): void {
  * users can browse results; the setting restores the old clear-on-close.
  */
 export function handlePopupDisconnect(): void {
+  // A popup may connect and disconnect before lazy initialization completes.
+  if (!initialized) return;
   if (!behavior.keepHighlights) {
     clearSearch();
   }
@@ -269,10 +320,14 @@ async function runSearch(isAutomatic = false): Promise<void> {
 
   const keyword = currentKeyword;
   if (!keyword.trim()) {
+    // A keyword may become empty while an earlier search is still pending.
+    // Invalidate it before clearing so it cannot render late.
+    searchGeneration++;
     highlight.clearAllHighlights(highlightContainer, () => {
       matches = [];
       currentIndex = -1;
     });
+    stopDomObserver();
     return;
   }
 
@@ -335,10 +390,36 @@ async function runSearch(isAutomatic = false): Promise<void> {
 // DOM Mutation Observation
 // ============================================================================
 
+function isExtensionOverlayNode(node: Node): boolean {
+  return (
+    node instanceof Element &&
+    node.classList.contains("chinese-find-pulse")
+  );
+}
+
+function isIgnoredMutation(mutation: MutationRecord): boolean {
+  if (highlightContainer.contains(mutation.target as Node)) return true;
+
+  if (mutation.type === "childList") {
+    const changedNodes = [...mutation.addedNodes, ...mutation.removedNodes];
+    return (
+      changedNodes.length > 0 &&
+      changedNodes.every(
+        (node) =>
+          isExtensionOverlayNode(node) || highlightContainer.contains(node),
+      )
+    );
+  }
+
+  return false;
+}
+
 function initDomObserver(): void {
   domObserver = new MutationObserver((mutations) => {
+    if (observerSuspendedCount > 0) return;
+
     for (const mutation of mutations) {
-      if (highlightContainer.contains(mutation.target as Node)) {
+      if (isIgnoredMutation(mutation)) {
         continue;
       }
       if (

@@ -8,7 +8,13 @@ export default defineBackground(() => {
     "convert-page-to-simplified";
   const SEARCH_SELECTION_MENU_ID: MenuId = "search-selection";
 
-  browser.runtime.onInstalled.addListener(() => {
+  browser.runtime.onInstalled.addListener(async () => {
+    try {
+      await browser.contextMenus.removeAll();
+    } catch (error) {
+      console.error("[ChineseFind] Failed to clear context menus", error);
+    }
+
     browser.contextMenus.create({
       id: "parent-menu",
       title: "繁簡易搜",
@@ -44,30 +50,45 @@ export default defineBackground(() => {
     });
   });
 
-  browser.contextMenus.onClicked.addListener(async (info, tab) => {
-    const tabId = tab?.id;
-    if (!tabId) {
-      return;
-    }
-    const menuId = info.menuItemId as MenuId;
+  const openActionPopup = async (): Promise<void> => {
+    const apis = browser as unknown as {
+      action?: { openPopup?: () => Promise<void> };
+      browserAction?: { openPopup?: () => Promise<void> };
+    };
+    const action = apis.action ?? apis.browserAction;
+    if (typeof action?.openPopup !== "function") return;
+    await action.openPopup();
+  };
 
-    if (menuId === CONVERT_PAGE_TO_TRADITIONAL_MENU_ID) {
-      await triggerPageConversion(tabId, Target.Traditional);
-    } else if (menuId === CONVERT_PAGE_TO_SIMPLIFIED_MENU_ID) {
-      await triggerPageConversion(tabId, Target.Simplified);
-    } else if (menuId === SEARCH_SELECTION_MENU_ID) {
-      const selectionText = info.selectionText;
-      if (selectionText) {
-        await browser.tabs.sendMessage(tabId, {
-          menu: Menu.SearchSelection,
-          text: selectionText,
-        });
-        try {
-          await browser.action.openPopup();
-        } catch {
-          // openPopup may not be supported in all browsers
+  browser.contextMenus.onClicked.addListener(async (info, tab) => {
+    try {
+      const tabId = tab?.id;
+      if (tabId === undefined) {
+        return;
+      }
+
+      const menuId = info.menuItemId as MenuId;
+
+      if (menuId === CONVERT_PAGE_TO_TRADITIONAL_MENU_ID) {
+        await triggerPageConversion(tabId, Target.Traditional);
+      } else if (menuId === CONVERT_PAGE_TO_SIMPLIFIED_MENU_ID) {
+        await triggerPageConversion(tabId, Target.Simplified);
+      } else if (menuId === SEARCH_SELECTION_MENU_ID) {
+        const selectionText = info.selectionText;
+        if (selectionText) {
+          await browser.tabs.sendMessage(tabId, {
+            menu: Menu.SearchSelection,
+            text: selectionText,
+          });
+          try {
+            await openActionPopup();
+          } catch (error) {
+            console.error("[ChineseFind] Failed to open popup", error);
+          }
         }
       }
+    } catch (error) {
+      console.error("[ChineseFind] Context menu action failed", error);
     }
   });
 });

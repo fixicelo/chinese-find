@@ -179,66 +179,63 @@ function applyTheme(theme: Theme): void {
 // ============================================================================
 
 async function main(): Promise<void> {
-  // Theme
-  const settings = await getSettings();
-  applyTheme(settings.theme);
-  subscribeToSettings((s) => applyTheme(s.theme));
+  // Keep the popup interactive immediately; browser API latency should not
+  // delay input focus or first use.
+  if (input) {
+    input.focus();
+    input.select();
+  }
 
-  // Connect port to content script
+  const settingsPromise = getSettings();
+  const tabPromise = browser.tabs.query({
+    active: true,
+    currentWindow: true,
+  });
+
+  void settingsPromise.then((settings) => {
+    applyTheme(settings.theme);
+    subscribeToSettings((s) => applyTheme(s.theme));
+  });
+
   try {
-    const [tab] = await browser.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    if (tab?.id && (await isContentScriptAlive(tab.id))) {
-      port = browser.tabs.connect(tab.id, { name: "chinese-find-popup" });
+    const [tab] = await tabPromise;
+    const tabId = tab?.id;
+    if (tabId === undefined) {
+      showWarningBanner("此頁面不支援擴充功能", false);
+      return;
+    }
 
-      // Listen for responses from content script
-      port.onMessage.addListener((msg: any) => {
-        if (msg.type === "search-result") {
-          updateCounter(msg.count, msg.index);
-        } else if (msg.type === "state" && msg.keyword) {
-          // Restore previous search on popup open
-          if (input) {
-            input.value = msg.keyword;
-          }
-          lastSearchedKeyword = msg.keyword;
-          updateCounter(msg.count, msg.index);
+    let receivedContentMessage = false;
+    port = browser.tabs.connect(tabId, { name: "chinese-find-popup" });
+
+    port.onMessage.addListener((msg: any) => {
+      receivedContentMessage = true;
+
+      if (msg.type === "search-result") {
+        updateCounter(msg.count, msg.index);
+      } else if (msg.type === "state" && msg.keyword) {
+        if (input) {
+          input.value = msg.keyword;
         }
-      });
+        lastSearchedKeyword = msg.keyword;
+        updateCounter(msg.count, msg.index);
+      }
+    });
 
-      // Request previous search state
-      sendToContentScript({ type: "get-state" });
-    } else {
-      // activeTab grants access to the URL of the tab the user invoked us on.
-      const url = tab?.url ?? "";
+    port.onDisconnect.addListener(() => {
+      if (receivedContentMessage) return;
+
+      const url = tab.url ?? "";
       const canReload = /^(https?|file):/i.test(url);
       showWarningBanner(
         canReload ? "請重新整理頁面以啟用擴充功能" : "此頁面不支援擴充功能",
         canReload,
       );
-    }
+    });
+
+    sendToContentScript({ type: "get-state" });
   } catch {
     showWarningBanner("請重新整理頁面以啟用擴充功能", true);
-  }
-
-  // Focus + select all for easy replacement
-  if (input) {
-    input.focus();
-    input.select();
-  }
-}
-
-/**
- * Probes the content script. It answers PING from any supported page; a
- * rejection means the page is restricted or was loaded before install.
- */
-async function isContentScriptAlive(tabId: number): Promise<boolean> {
-  try {
-    const res = await browser.tabs.sendMessage(tabId, { type: "PING" });
-    return res === "PONG";
-  } catch {
-    return false;
   }
 }
 

@@ -7,8 +7,8 @@
  * (e.g. searching 繁體 finds `<b>繁</b>體`), like the browser's native find.
  *
  * For variant-aware search, both the keyword and the block text are folded
- * to a canonical form (lowercase + Simplified Chinese fixed point) while a
- * source map tracks every searchable code unit back to its offset in the
+ * to a canonical search form (lowercase + build-time generated variant map)
+ * while a source map tracks every searchable code unit back to its offset in the
  * original block text, which is then mapped to (node, offset) pairs to build
  * accurate DOM Ranges. Length-changing case folds (e.g. İ → i̇) are therefore
  * safe.
@@ -17,7 +17,10 @@
  * supports cancellation, and stops at MAX_MATCHES.
  */
 
-import { converters, ensureConverter } from "../../shared/converter-logic";
+import {
+  ensureSearchMap,
+  searchNormalization,
+} from "../../shared/converter-logic";
 import { getShadowRootOf } from "./shadow-dom";
 
 /**
@@ -31,8 +34,14 @@ export type SearchOptions = {
   exactMatch: boolean;
 };
 
-/** Hard cap on collected matches to bound memory and layout work. */
+/** Hard cap on collected visible matches to bound memory and layout work. */
 export const MAX_MATCHES = 5000;
+
+/** Candidate ranges examined per block while looking for visible matches. */
+const MAX_CANDIDATE_HITS_PER_BLOCK = MAX_MATCHES * 4;
+
+/** Total candidates examined before giving up on pathological hidden pages. */
+const MAX_TOTAL_CANDIDATE_HITS = MAX_MATCHES * 20;
 
 /** Maximum number of simultaneously highlighted terms. */
 const MAX_TERMS = 5;
@@ -155,7 +164,11 @@ function flushBlock(state: CollectorState): void {
   state.segments = [];
 }
 
-function walkRoot(root: Node, state: CollectorState): void {
+async function walkRoot(
+  root: Node,
+  state: CollectorState,
+  isCancelled: () => boolean,
+): Promise<boolean> {
   const walker = document.createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
@@ -176,17 +189,23 @@ function walkRoot(root: Node, state: CollectorState): void {
   );
 
   let node = walker.nextNode();
+  let lastYield = performance.now();
+  let processed = 0;
+
   while (node) {
+    if (isCancelled()) return false;
+
     if (node.nodeType === Node.ELEMENT_NODE) {
       const el = node as Element;
-      if (!isInlineElement(el)) {
+      if (isInlineElement(el) === false) {
         state.pendingBreak = true;
       }
       const shadow = getShadowRootOf(el);
       if (shadow) {
         state.onShadowRoot?.(shadow);
         state.pendingBreak = true;
-        walkRoot(shadow, state);
+        const completed = await walkRoot(shadow, state, isCancelled);
+        if (completed === false) return false;
         state.pendingBreak = true;
       }
     } else {
@@ -202,14 +221,26 @@ function walkRoot(root: Node, state: CollectorState): void {
       state.prevText = textNode;
       state.pendingBreak = false;
     }
+
     node = walker.nextNode();
+    processed++;
+    if (
+      (processed & 255) === 0 &&
+      performance.now() - lastYield > YIELD_BUDGET_MS
+    ) {
+      await yieldToEventLoop();
+      lastYield = performance.now();
+    }
   }
+
+  return true;
 }
 
-function collectBlocks(
+async function collectBlocks(
   root: HTMLElement,
-  onShadowRoot?: (shadowRoot: ShadowRoot) => void,
-): Block[] {
+  onShadowRoot: ((shadowRoot: ShadowRoot) => void) | undefined,
+  isCancelled: () => boolean,
+): Promise<Block[] | null> {
   const state: CollectorState = {
     blocks: [],
     text: "",
@@ -218,7 +249,8 @@ function collectBlocks(
     prevText: null,
     onShadowRoot,
   };
-  walkRoot(root, state);
+  const completed = await walkRoot(root, state, isCancelled);
+  if (completed === false) return null;
   flushBlock(state);
   return state.blocks;
 }
@@ -227,30 +259,13 @@ function collectBlocks(
 // Text folding (case + variant normalization) with source mapping
 // ============================================================================
 
-/** Fixed-point normalization cache: folded char -> canonical form. */
-const charNormCache = new Map<string, string>();
-
 /**
- * Normalizes a character to its Simplified Chinese fixed point. The converter
- * data has non-idempotent chains (e.g. 機→机→几), so the conversion is
- * repeated until stable.
+ * Normalizes a character through the conservative build-time search map.
+ * This is symmetric for cycles such as 悖 ↔ 誖 and covers common Traditional
+ * variants that are only present in the Traditional conversion table.
  */
 function normalizeChar(char: string): string {
-  const cached = charNormCache.get(char);
-  if (cached !== undefined) return cached;
-
-  // Without tables, fall back to identity but do NOT cache it, so a later
-  // successful table load isn't shadowed by stale identity entries.
-  if (!converters.s) return char;
-
-  let result = char;
-  for (let i = 0; i < 3; i++) {
-    const next = converters.s.convert(result);
-    if (next === result) break;
-    result = next;
-  }
-  charNormCache.set(char, result);
-  return result;
+  return searchNormalization.map?.get(char) ?? char;
 }
 
 type Searchable = {
@@ -303,7 +318,10 @@ function buildSearchable(
 const MAX_FOLD_CACHE_ENTRIES = 1000;
 /** Very large blocks are folded on the fly instead of cached. */
 const MAX_FOLD_CACHE_TEXT_LENGTH = 20000;
+/** Total key text allowed in the cache, bounding worst-case memory. */
+const MAX_FOLD_CACHE_TOTAL_TEXT_LENGTH = 2_000_000;
 const foldCache = new Map<string, Searchable>();
+let foldCacheTextLength = 0;
 
 function getSearchable(
   original: string,
@@ -313,7 +331,7 @@ function getSearchable(
     original.length <= MAX_FOLD_CACHE_TEXT_LENGTH &&
     // Results produced without tables must not be cached under a
     // "normalized" key (see normalizeChar).
-    (!options.normalize || converters.s !== null);
+    (!options.normalize || searchNormalization.map !== null);
   if (!cacheable) return buildSearchable(original, options);
 
   const key = `${options.matchCase ? "c" : "-"}${options.normalize ? "n" : "-"}:${original}`;
@@ -327,10 +345,18 @@ function getSearchable(
 
   const result = buildSearchable(original, options);
   foldCache.set(key, result);
-  if (foldCache.size > MAX_FOLD_CACHE_ENTRIES) {
+  foldCacheTextLength += key.length;
+
+  while (
+    foldCache.size > MAX_FOLD_CACHE_ENTRIES ||
+    foldCacheTextLength > MAX_FOLD_CACHE_TOTAL_TEXT_LENGTH
+  ) {
     const oldest = foldCache.keys().next().value;
-    if (oldest !== undefined) foldCache.delete(oldest);
+    if (oldest === undefined) break;
+    foldCache.delete(oldest);
+    foldCacheTextLength -= oldest.length;
   }
+
   return result;
 }
 
@@ -396,6 +422,126 @@ function createBlockRange(
   }
 }
 
+function parentElementOf(el: Element): HTMLElement | null {
+  if (el.parentElement) return el.parentElement;
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? (root.host as HTMLElement) : null;
+}
+
+function isFullyClipped(style: CSSStyleDeclaration): boolean {
+  const clip = style.clip;
+  if (clip && clip !== "auto") {
+    const numbers = clip.match(/-?\d*\.?\d+/g);
+    if (numbers && numbers.length >= 4) {
+      const [top, right, bottom, left] = numbers.map(Number);
+      if (bottom <= top || right <= left) return true;
+    }
+  }
+
+  const clipPath = style.clipPath;
+  if (clipPath && clipPath !== "none") {
+    if (clipPath === "inset(50%)" || clipPath === "inset(50% 50%)") {
+      return true;
+    }
+    if (clipPath.startsWith("circle(0")) return true;
+  }
+
+  return false;
+}
+
+function isCssHidden(container: Node): boolean {
+  let el: Element | null =
+    container.nodeType === Node.ELEMENT_NODE
+      ? (container as Element)
+      : container.parentElement;
+  let nearest = true;
+  while (el && el !== document.documentElement) {
+    const style = window.getComputedStyle(el);
+    if (
+      style.display === "none" ||
+      parseFloat(style.opacity) === 0 ||
+      style.contentVisibility === "hidden" ||
+      isFullyClipped(style)
+    ) {
+      return true;
+    }
+    if (
+      nearest &&
+      (style.visibility === "hidden" || style.visibility === "collapse")
+    ) {
+      return true;
+    }
+    nearest = false;
+    el = parentElementOf(el);
+  }
+  return false;
+}
+
+function getPaintedClippedRect(
+  rect: DOMRect,
+  containerNode: Node,
+): DOMRect | null {
+  let left = rect.left;
+  let top = rect.top;
+  let right = rect.right;
+  let bottom = rect.bottom;
+
+  let el: HTMLElement | null =
+    containerNode.nodeType === Node.ELEMENT_NODE
+      ? (containerNode as HTMLElement)
+      : containerNode.parentElement;
+
+  while (el && el !== document.body && el !== document.documentElement) {
+    const style = window.getComputedStyle(el);
+    const clips =
+      (style.overflow && style.overflow !== "visible") ||
+      (style.overflowX && style.overflowX !== "visible") ||
+      (style.overflowY && style.overflowY !== "visible");
+    if (clips) {
+      const parentRect = el.getBoundingClientRect();
+      const clipLeft = parentRect.left + el.clientLeft;
+      const clipTop = parentRect.top + el.clientTop;
+      const clipRight = clipLeft + el.clientWidth;
+      const clipBottom = clipTop + el.clientHeight;
+
+      left = Math.max(left, clipLeft);
+      top = Math.max(top, clipTop);
+      right = Math.min(right, clipRight);
+      bottom = Math.min(bottom, clipBottom);
+      if (left >= right || top >= bottom) return null;
+    }
+    el = parentElementOf(el);
+  }
+
+  return new DOMRect(left, top, right - left, bottom - top);
+}
+
+function isRangePainted(range: Range): boolean {
+  try {
+    const container = range.commonAncestorContainer;
+    if (isCssHidden(container)) return false;
+
+    const root = document.documentElement;
+    for (const rect of range.getClientRects()) {
+      if (rect.width <= 1 && rect.height <= 1) continue;
+
+      // Ignore layout boxes that are painted outside the document bounds,
+      // such as off-screen screen-reader labels.
+      if (rect.right < 0 || rect.bottom < 0) continue;
+      if (root.scrollWidth > 0 && rect.left > root.scrollWidth) continue;
+      if (root.scrollHeight > 0 && rect.top > root.scrollHeight) continue;
+
+      const clipped = getPaintedClippedRect(rect, container);
+      if (clipped && clipped.width > 1 && clipped.height > 1) {
+        return true;
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 // ============================================================================
 // Per-block search strategies
 // ============================================================================
@@ -407,10 +553,11 @@ function searchBlockWithRegex(
   block: Block,
   regex: RegExp,
   hits: BlockHit[],
+  maxHits: number,
 ): void {
   regex.lastIndex = 0;
   let match = regex.exec(block.text);
-  while (match !== null && hits.length < MAX_MATCHES) {
+  while (match !== null && hits.length < maxHits) {
     if (!match[0]) {
       regex.lastIndex++;
     } else {
@@ -429,6 +576,7 @@ function searchBlockWithKeywords(
   keywords: string[],
   options: { matchCase: boolean; normalize: boolean },
   hits: BlockHit[],
+  maxHits: number,
 ): void {
   const { text, map } = getSearchable(block.text, options);
 
@@ -437,7 +585,7 @@ function searchBlockWithKeywords(
     if (text.length < keyword.length) continue;
 
     let index = text.indexOf(keyword);
-    while (index !== -1 && hits.length < MAX_MATCHES) {
+    while (index !== -1 && hits.length < maxHits) {
       const start = map === null ? index : map[index];
       const end = toOriginalEnd(map, index + keyword.length, block.text.length);
       if (end > start) hits.push({ start, end, term });
@@ -480,7 +628,7 @@ export async function performSearch(
 
   const normalize = !options.useRegex && !options.exactMatch;
   if (normalize) {
-    await ensureConverter("s");
+    await ensureSearchMap();
     if (isCancelled()) return [];
   }
 
@@ -504,12 +652,19 @@ export async function performSearch(
     if (searchableKeywords.length === 0) return [];
   }
 
-  const blocks = collectBlocks(document.body, onShadowRoot);
+  const blocks = await collectBlocks(document.body, onShadowRoot, isCancelled);
+  if (blocks === null) return [];
   const matches: SearchMatch[] = [];
+  let candidateHitCount = 0;
   let lastYield = performance.now();
 
   for (const block of blocks) {
-    if (matches.length >= MAX_MATCHES) break;
+    if (
+      matches.length >= MAX_MATCHES ||
+      candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS
+    ) {
+      break;
+    }
 
     if (performance.now() - lastYield > YIELD_BUDGET_MS) {
       await yieldToEventLoop();
@@ -519,13 +674,14 @@ export async function performSearch(
 
     const hits: BlockHit[] = [];
     if (regex) {
-      searchBlockWithRegex(block, regex, hits);
+      searchBlockWithRegex(block, regex, hits, MAX_CANDIDATE_HITS_PER_BLOCK);
     } else {
       searchBlockWithKeywords(
         block,
         searchableKeywords,
         { matchCase: options.matchCase, normalize },
         hits,
+        MAX_CANDIDATE_HITS_PER_BLOCK,
       );
     }
 
@@ -533,13 +689,16 @@ export async function performSearch(
     hits.sort((a, b) => a.start - b.start || a.end - b.end || a.term - b.term);
 
     for (const hit of hits) {
-      if (matches.length >= MAX_MATCHES) break;
+      if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) break;
+      candidateHitCount++;
+
       const range = createBlockRange(block, hit.start, hit.end);
-      if (range) matches.push({ range, term: hit.term });
+      if (range && isRangePainted(range)) {
+        matches.push({ range, term: hit.term });
+        if (matches.length >= MAX_MATCHES) break;
+      }
     }
   }
 
-  // Drop matches that are not visible (display:none, empty layout, ...).
-  // Pure layout reads, so this triggers at most one reflow.
-  return matches.filter((match) => match.range.getClientRects().length > 0);
+  return matches;
 }

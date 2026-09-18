@@ -16,6 +16,10 @@ import {
   TextEncoder as NodeTextEncoder,
 } from "node:util";
 import { vi } from "vitest";
+import {
+  buildSearchMap,
+  serializeSearchMap,
+} from "../src/shared/search-map-builder";
 
 // jsdom installs its own TextEncoder/TextDecoder whose output comes from a
 // different realm, breaking esbuild's Uint8Array invariant when vitest
@@ -45,6 +49,24 @@ const tables: Record<string, string> = {
     "utf8",
   ),
 };
+
+function flattenConversionTable(
+  raw: Record<string, string[]>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(raw)
+      .filter(([, candidates]) => candidates[0])
+      .map(([key, candidates]) => [key, candidates[0]]),
+  );
+}
+
+const rawV2s = JSON.parse(tables["v2s.json"]) as Record<string, string[]>;
+const rawV2t = JSON.parse(tables["v2t.json"]) as Record<string, string[]>;
+tables["v2s.json"] = JSON.stringify(flattenConversionTable(rawV2s));
+tables["v2t.json"] = JSON.stringify(flattenConversionTable(rawV2t));
+tables["search-map.json"] = serializeSearchMap(
+  buildSearchMap(rawV2s, rawV2t),
+);
 
 vi.stubGlobal(
   "fetch",

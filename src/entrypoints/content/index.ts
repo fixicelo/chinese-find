@@ -1,13 +1,13 @@
 /**
  * @fileoverview Content Script Entry Point
  *
- * This script is injected into all web pages. It initializes the messaging
- * and search controller modules. The search UI lives in the popup;
- * this script only manages highlighting and responds to messages.
+ * This script is injected into all web pages. It registers lightweight
+ * messaging listeners immediately and lazily initializes the search
+ * controller on the first popup/context-menu interaction. The search UI lives
+ * in the popup; this script only manages highlighting and responds to
+ * messages.
  */
-import "./style.css";
 import { registerMessaging } from "./messaging-controller";
-import { initSearchController } from "./search-controller";
 
 declare global {
   interface Window {
@@ -26,10 +26,7 @@ export default defineContentScript({
     if (window.chineseFindInjected) return;
     window.chineseFindInjected = true;
 
-    // 2. Initialize modules.
+    // 2. Register handlers. Search state is created lazily on first use.
     registerMessaging();
-
-    // 3. Initialize the headless search controller (highlighting only, no UI).
-    initSearchController();
   },
 });

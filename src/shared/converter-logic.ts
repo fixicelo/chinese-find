@@ -3,26 +3,28 @@
  *
  * The mapping tables come from the `char_converter` npm package (MIT,
  * https://github.com/yukiyuqichen/CHAR). Instead of bundling its UMD build
- * (~200 KB parsed eagerly in every page), the raw JSON tables are copied to
- * the extension's public assets at build time (see wxt.config.ts) and fetched
- * here on first use. Pages that never search or convert pay nothing.
+ * (~200 KB parsed eagerly in every page), build time generates compact
+ * one-to-one conversion assets plus a separate search-normalization map;
+ * they are fetched here on first use. Pages that never search or convert pay
+ * nothing.
  */
 
 type ConversionTarget = "v2s" | "v2t";
 
-type MappingTable = Record<string, string[]>;
+export type MappingTable = Record<string, string>;
 
 /**
  * Minimal re-implementation of char_converter's "one2one" mode:
  * each code point maps to its first candidate, unknown characters pass
- * through unchanged. Conversion is synchronous once the table is loaded.
+ * through unchanged. Conversion tables are flattened at build time so the
+ * runtime asset only contains the one-to-one mappings actually used.
  */
 export class CharConverter {
   constructor(private readonly mapping: MappingTable) {}
 
   /** Converts a single character (first candidate wins). */
   convertChar(char: string): string {
-    return this.mapping[char]?.[0] ?? char;
+    return this.mapping[char] ?? char;
   }
 
   /** Converts a string, mapping each code point independently. */
@@ -44,9 +46,9 @@ const TABLE_FOR_KEY: Record<ConverterKey, ConversionTarget> = {
 };
 
 /**
- * Lazily-initialized converter instances. Each table (~150 KB JSON) is
- * loaded independently on first use: searching only needs `s`, page/input
- * conversion needs one direction at a time.
+ * Lazily-initialized converter instances. Each flattened table (~80 KB JSON)
+ * is loaded independently for page/input conversion, one direction at a time.
+ * Search uses the separate `search-map.json` asset instead.
  */
 export const converters: {
   /** Converts to Simplified Chinese */
@@ -95,5 +97,58 @@ export function ensureConverter(key: ConverterKey): Promise<void> {
     }
   })();
   pendingLoads[key] = load;
+  return load;
+}
+
+/** Lazy-loaded search normalization map generated at build time. */
+export const searchNormalization = {
+  map: null as Map<string, string> | null,
+};
+
+let pendingSearchMap: Promise<void> | null = null;
+
+async function loadSearchMap(): Promise<Map<string, string>> {
+  const path = "/char-data/search-map.json" as Parameters<
+    typeof browser.runtime.getURL
+  >[0];
+  const url = browser.runtime.getURL(path);
+  const response = await fetch(url);
+  if (response.ok === false) {
+    throw new Error(`Failed to fetch ${url}: ${response.status}`);
+  }
+  const payload = await response.json();
+
+  if (typeof payload === "string") {
+    const codePoints = Array.from(payload);
+    if (codePoints.length % 2 !== 0) {
+      throw new Error("Invalid compact search map payload");
+    }
+    const map = new Map<string, string>();
+    for (let i = 0; i < codePoints.length; i += 2) {
+      map.set(codePoints[i], codePoints[i + 1]);
+    }
+    return map;
+  }
+
+  return new Map(Object.entries(payload as Record<string, string>));
+}
+
+/**
+ * Ensures the build-time search normalization map is loaded.
+ * Loads are deduplicated; failed loads may retry on the next call.
+ */
+export function ensureSearchMap(): Promise<void> {
+  if (searchNormalization.map) return Promise.resolve();
+  if (pendingSearchMap) return pendingSearchMap;
+
+  const load = (async () => {
+    try {
+      searchNormalization.map = await loadSearchMap();
+    } catch (e) {
+      pendingSearchMap = null;
+      console.error("[ChineseFind] Failed to load search map", e);
+    }
+  })();
+  pendingSearchMap = load;
   return load;
 }

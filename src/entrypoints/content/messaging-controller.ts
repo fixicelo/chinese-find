@@ -2,11 +2,28 @@ import { Menu, Target } from "~/types/messaging";
 import { convertPage } from "./page-conversion";
 import {
   applySearchKeyword,
+  ensureSearchController,
   getSearchState,
   handlePopupDisconnect,
   navigateMatches,
   refreshSearch,
+  resumeDomObserver,
+  suspendDomObserver,
 } from "./search-controller";
+
+/**
+ * Converts the page and refreshes an active search without letting the
+ * conversion's own DOM mutations schedule a duplicate observer search.
+ */
+async function convertPageAndRefresh(target: Target) {
+  suspendDomObserver();
+  try {
+    await convertPage(target);
+    return await refreshSearch();
+  } finally {
+    resumeDomObserver();
+  }
+}
 
 /**
  * Registers listeners for messages from other parts of the extension.
@@ -23,17 +40,22 @@ export function registerMessaging(): void {
     if (typeof message !== "object" || !message) return;
 
     if (message.menu === Menu.ConvertPage) {
-      if (message.target === Target.Traditional) {
-        return convertPage(Target.Traditional).then(refreshSearch);
-      } else if (message.target === Target.Simplified) {
-        return convertPage(Target.Simplified).then(refreshSearch);
-      }
-      return;
+      return (async () => {
+        await ensureSearchController();
+        if (message.target === Target.Traditional) {
+          return convertPageAndRefresh(Target.Traditional);
+        }
+        if (message.target === Target.Simplified) {
+          return convertPageAndRefresh(Target.Simplified);
+        }
+      })();
     }
 
     if (message.menu === Menu.SearchSelection) {
       if (typeof message.text === "string") {
-        return applySearchKeyword(message.text);
+        return ensureSearchController().then(() =>
+          applySearchKeyword(message.text),
+        );
       }
       return;
     }
@@ -51,6 +73,8 @@ export function registerMessaging(): void {
 
     port.onMessage.addListener(async (msg: any) => {
       try {
+        await ensureSearchController();
+
         switch (msg.type) {
           case "search": {
             const result = await applySearchKeyword(msg.query ?? "");
@@ -68,8 +92,7 @@ export function registerMessaging(): void {
             break;
           }
           case "convert-page": {
-            await convertPage(msg.target);
-            const result = await refreshSearch();
+            const result = await convertPageAndRefresh(msg.target);
             if (getSearchState().keyword) {
               port.postMessage({ type: "search-result", ...result });
             }
