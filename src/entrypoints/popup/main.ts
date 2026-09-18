@@ -3,8 +3,18 @@ import {
   subscribeToSettings,
   Theme,
 } from "../../shared/settings-logic";
-import { debounce } from "../../shared/utils";
 import { converters, ensureConverter } from "../../shared/converter-logic";
+import {
+  createSearchInputController,
+  type SearchInputController,
+} from "../../shared/search-input";
+import {
+  addSearchHistory,
+  clearSearchHistory,
+  getSearchHistory,
+  removeSearchHistory,
+  type SearchHistoryEntry,
+} from "../../shared/search-history";
 import "./style.css";
 
 // ============================================================================
@@ -17,12 +27,26 @@ let lastSearchedKeyword = "";
 /** Port to the content script. Used for all search/navigate communication. */
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 
+/** Recent queries stored locally in this browser profile. */
+let recentSearches: SearchHistoryEntry[] = [];
+let searchInput: SearchInputController | null = null;
+let lastSearchCount = 0;
+let historyTimer: number | undefined;
+let historyCandidate = "";
+
 // ============================================================================
 // DOM references
 // ============================================================================
 
 const input = document.getElementById("popup-query") as HTMLInputElement | null;
 const counter = document.getElementById("popup-counter");
+const clearButton = document.getElementById("popup-clear");
+const recentContainer = document.getElementById("popup-recent");
+const recentList = document.getElementById("popup-recent-list");
+const recentClear = document.getElementById("popup-recent-clear");
+const hint = document.querySelector<HTMLElement>(".popup-hint");
+
+const THEME_CACHE_KEY = "chineseFindTheme";
 
 // ============================================================================
 // Port helpers
@@ -36,6 +60,85 @@ function sendToContentScript(msg: Record<string, unknown>): void {
   }
 }
 
+function updateClearButton(): void {
+  if (clearButton === null || input === null) return;
+  clearButton.toggleAttribute("hidden", input.value.length === 0);
+}
+
+function renderRecentSearches(): void {
+  if (recentContainer === null || recentList === null) return;
+
+  const inputEmpty = (input?.value.trim().length ?? 0) === 0;
+  const show =
+    recentSearches.length > 0 && inputEmpty && lastSearchedKeyword.length === 0;
+  recentContainer.toggleAttribute("hidden", show === false);
+
+  recentList.replaceChildren(
+    ...recentSearches.map((entry) => {
+      const chip = document.createElement("span");
+      chip.className = "recent-item";
+
+      const queryButton = document.createElement("button");
+      queryButton.type = "button";
+      queryButton.className = "recent-query";
+      queryButton.textContent = entry.query;
+      queryButton.title = entry.query;
+      queryButton.addEventListener("click", () => {
+        if (input === null) return;
+        searchInput?.syncQuery(entry.query, true);
+        input.focus();
+        handleSearch(true);
+      });
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "recent-remove";
+      removeButton.textContent = "×";
+      removeButton.title = "刪除";
+      removeButton.setAttribute("aria-label", `刪除 ${entry.query}`);
+      removeButton.addEventListener("click", () => {
+        void removeSearchHistory(entry.query).then((history) => {
+          recentSearches = history;
+          renderRecentSearches();
+        });
+      });
+
+      chip.append(queryButton, removeButton);
+      return chip;
+    }),
+  );
+}
+
+async function refreshRecentSearches(): Promise<void> {
+  recentSearches = await getSearchHistory();
+  renderRecentSearches();
+}
+
+function clearHistoryTimer(): void {
+  if (historyTimer === undefined) return;
+  clearTimeout(historyTimer);
+  historyTimer = undefined;
+}
+
+function scheduleHistorySave(value: string): void {
+  historyCandidate = value;
+  clearHistoryTimer();
+
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return;
+
+  historyTimer = window.setTimeout(() => {
+    historyTimer = undefined;
+    const keyword = historyCandidate.trim();
+    if (keyword.length > 0 && keyword === lastSearchedKeyword) {
+      void addSearchHistory(keyword).then((history) => {
+        recentSearches = history;
+        renderRecentSearches();
+      });
+    }
+  }, 1000);
+}
+
 // ============================================================================
 // Event Listeners
 // ============================================================================
@@ -44,27 +147,10 @@ document.getElementById("popup-form")?.addEventListener("submit", (e) => {
   e.preventDefault();
 });
 
-const debouncedSearch = debounce(() => handleSearch(), 200);
-input?.addEventListener("input", () => debouncedSearch());
-
-// Enter = navigate forward, Shift+Enter = navigate backward
-input?.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
-  event.preventDefault();
-
-  const keyword = input.value.trim();
-  if (!keyword) return;
-
-  if (keyword !== lastSearchedKeyword) {
-    // First search (or keyword changed) — run search, land on first match
-    handleSearch();
-    return;
-  }
-
-  // Navigate within existing results
-  sendToContentScript({
-    type: "navigate",
-    step: event.shiftKey ? -1 : 1,
+recentClear?.addEventListener("click", () => {
+  void clearSearchHistory().then(() => {
+    recentSearches = [];
+    renderRecentSearches();
   });
 });
 
@@ -100,6 +186,39 @@ document.getElementById("popup-options")?.addEventListener("click", () => {
   });
 });
 
+document.getElementById("popup-sidebar")?.addEventListener("click", async () => {
+  const sidePanel = (
+    browser as unknown as {
+      sidePanel?: { open?: (options?: { tabId?: number }) => Promise<void> };
+    }
+  ).sidePanel;
+  const sidebarAction = (
+    browser as unknown as { sidebarAction?: { open?: () => Promise<void> } }
+  ).sidebarAction;
+
+  try {
+    if (typeof sidePanel?.open === "function") {
+      const [tab] = await browser.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (tab?.id === undefined) {
+        await sidePanel.open();
+      } else {
+        await sidePanel.open({ tabId: tab.id });
+      }
+    } else if (typeof sidebarAction?.open === "function") {
+      await sidebarAction.open();
+    } else {
+      alert("此瀏覽器不支援側邊欄");
+      return;
+    }
+    window.close();
+  } catch (error) {
+    console.error("[ChineseFind] Failed to open sidebar", error);
+  }
+});
+
 document.getElementById("popup-reload")?.addEventListener("click", async () => {
   const [tab] = await browser.tabs.query({
     active: true,
@@ -115,27 +234,55 @@ document.getElementById("popup-reload")?.addEventListener("click", async () => {
 // Search & Counter
 // ============================================================================
 
-function handleSearch(): void {
+function handleSearch(addToHistory: boolean): void {
   const keyword = input?.value.trim() ?? "";
+  if (addToHistory || keyword.length === 0) {
+    clearHistoryTimer();
+  }
 
   if (keyword) {
     lastSearchedKeyword = keyword;
     sendToContentScript({ type: "search", query: keyword });
+    if (addToHistory) {
+      void addSearchHistory(keyword).then((history) => {
+        recentSearches = history;
+        renderRecentSearches();
+      });
+    }
   } else {
     lastSearchedKeyword = "";
     sendToContentScript({ type: "search", query: "" });
     hideCounter();
+    void refreshRecentSearches();
+  }
+}
+
+function updateHint(count: number): void {
+  if (!hint) return;
+  if (count > 0) {
+    hint.textContent = "Enter 下一個 · Shift+Enter 上一個 · Esc 清除";
+  } else if (count === 0) {
+    hint.textContent = "找不到結果 · 可嘗試其他關鍵字";
+  } else {
+    hint.textContent = "空格分隔多詞 · Enter 搜尋 · F3 下一個";
   }
 }
 
 function updateCounter(count: number, index: number): void {
+  lastSearchCount = count;
+  if (lastSearchedKeyword.length === 0) {
+    hideCounter();
+    return;
+  }
   if (!counter) return;
-  counter.textContent = count > 0 ? `${index + 1}/${count}` : "0/0";
+  counter.textContent = count > 0 ? `${index + 1}/${count}` : "找不到";
   counter.removeAttribute("hidden");
+  updateHint(count);
 }
 
 function hideCounter(): void {
   counter?.setAttribute("hidden", "");
+  updateHint(-1);
 }
 
 // ============================================================================
@@ -154,7 +301,7 @@ async function convertInputText(
     const convertedText = converter.convert(input.value);
     if (convertedText !== input.value) {
       input.value = convertedText;
-      handleSearch();
+      handleSearch(true);
     }
   } catch (e) {
     console.error("[ChineseFind] Failed to convert input text:", e);
@@ -166,6 +313,12 @@ async function convertInputText(
 // ============================================================================
 
 function applyTheme(theme: Theme): void {
+  try {
+    localStorage.setItem(THEME_CACHE_KEY, theme);
+  } catch {
+    // Ignore storage failures; theme still applies for this page.
+  }
+
   document.documentElement.classList.remove("theme-light", "theme-dark");
   if (theme === Theme.Light) {
     document.documentElement.classList.add("theme-light");
@@ -185,6 +338,8 @@ async function main(): Promise<void> {
     input.focus();
     input.select();
   }
+  updateClearButton();
+  void refreshRecentSearches();
 
   const settingsPromise = getSettings();
   const tabPromise = browser.tabs.query({
@@ -214,11 +369,18 @@ async function main(): Promise<void> {
       if (msg.type === "search-result") {
         updateCounter(msg.count, msg.index);
       } else if (msg.type === "state" && msg.keyword) {
-        if (input) {
-          input.value = msg.keyword;
-        }
+        searchInput?.syncQuery(msg.keyword, true);
         lastSearchedKeyword = msg.keyword;
+        renderRecentSearches();
         updateCounter(msg.count, msg.index);
+      } else if (msg.type === "selection" && typeof msg.text === "string") {
+        const selection = msg.text.trim();
+        const inputEmpty = (input?.value.trim().length ?? 0) === 0;
+        if (selection && input && inputEmpty && lastSearchedKeyword.length === 0) {
+          searchInput?.syncQuery(selection, true);
+          renderRecentSearches();
+          input.select();
+        }
       }
     });
 
@@ -234,6 +396,7 @@ async function main(): Promise<void> {
     });
 
     sendToContentScript({ type: "get-state" });
+    sendToContentScript({ type: "get-selection" });
   } catch {
     showWarningBanner("請重新整理頁面以啟用擴充功能", true);
   }
@@ -248,6 +411,45 @@ function showWarningBanner(message: string, showReload: boolean): void {
   if (banner) {
     banner.style.display = "flex";
   }
+}
+
+if (input) {
+  searchInput = createSearchInputController({
+    input,
+    clearButton,
+    getActiveQuery: () => lastSearchedKeyword,
+    hasResults: () => lastSearchCount > 0,
+    onSearch: (query, explicit) => {
+      if (query.length === 0) {
+        handleSearch(false);
+        return;
+      }
+      handleSearch(explicit);
+    },
+    onNavigate: (step) => {
+      sendToContentScript({ type: "navigate", step });
+    },
+    onClear: () => {
+      handleSearch(false);
+    },
+    onInput: (value) => {
+      renderRecentSearches();
+      scheduleHistorySave(value);
+    },
+  });
+}
+
+try {
+  const cachedTheme = localStorage.getItem(THEME_CACHE_KEY);
+  if (
+    cachedTheme === Theme.Light ||
+    cachedTheme === Theme.Dark ||
+    cachedTheme === Theme.System
+  ) {
+    applyTheme(cachedTheme);
+  }
+} catch {
+  // Ignore storage failures.
 }
 
 void main();

@@ -1,0 +1,79 @@
+import { getSettings } from "./settings-logic";
+
+export type SearchHistoryEntry = {
+  query: string;
+  createdAt: number;
+};
+
+const STORAGE_KEY = "chineseFindRecentSearches";
+const MAX_ENTRIES = 5;
+
+function normalize(value: unknown): SearchHistoryEntry[] {
+  if (Array.isArray(value) === false) return [];
+  return value
+    .filter(
+      (entry): entry is SearchHistoryEntry =>
+        typeof entry === "object" &&
+        entry !== null &&
+        typeof (entry as SearchHistoryEntry).query === "string" &&
+        typeof (entry as SearchHistoryEntry).createdAt === "number",
+    )
+    .slice(0, MAX_ENTRIES);
+}
+
+export async function getSearchHistory(): Promise<SearchHistoryEntry[]> {
+  try {
+    const result = await browser.storage.local.get(STORAGE_KEY);
+    return normalize(result?.[STORAGE_KEY]);
+  } catch {
+    return [];
+  }
+}
+
+export async function addSearchHistory(
+  query: string,
+): Promise<SearchHistoryEntry[]> {
+  const trimmed = query.trim();
+  if (trimmed.length === 0) return getSearchHistory();
+
+  const settings = await getSettings();
+  if (settings.saveSearchHistory === false) return getSearchHistory();
+
+  const current = await getSearchHistory();
+  const withoutPrefixes = current.filter(
+    (entry) =>
+      entry.query !== trimmed && trimmed.startsWith(entry.query) === false,
+  );
+  const next = [
+    { query: trimmed, createdAt: Date.now() },
+    ...withoutPrefixes,
+  ].slice(0, MAX_ENTRIES);
+
+  try {
+    await browser.storage.local.set({ [STORAGE_KEY]: next });
+  } catch {
+    // History is best-effort; never block search on storage errors.
+  }
+  return next;
+}
+
+export async function removeSearchHistory(
+  query: string,
+): Promise<SearchHistoryEntry[]> {
+  const current = await getSearchHistory();
+  const next = current.filter((entry) => entry.query !== query);
+  try {
+    await browser.storage.local.set({ [STORAGE_KEY]: next });
+  } catch {
+    // Ignore storage failures.
+  }
+  return next;
+}
+
+export async function clearSearchHistory(): Promise<void> {
+  try {
+    await browser.storage.local.remove(STORAGE_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}

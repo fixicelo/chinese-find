@@ -55,6 +55,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   multiTerm: true,
   keepHighlights: true,
   inPageShortcuts: true,
+  showHud: false,
+  saveSearchHistory: true,
   locatePulse: false,
 };
 
@@ -135,6 +137,9 @@ function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
     keepHighlights: stored.keepHighlights ?? DEFAULT_SETTINGS.keepHighlights,
     inPageShortcuts:
       stored.inPageShortcuts ?? DEFAULT_SETTINGS.inPageShortcuts,
+    showHud: stored.showHud ?? DEFAULT_SETTINGS.showHud,
+    saveSearchHistory:
+      stored.saveSearchHistory ?? DEFAULT_SETTINGS.saveSearchHistory,
     locatePulse: stored.locatePulse ?? DEFAULT_SETTINGS.locatePulse,
   };
 }

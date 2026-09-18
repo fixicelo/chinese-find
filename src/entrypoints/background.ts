@@ -1,7 +1,27 @@
 import { triggerPageConversion } from "~/shared/utils";
 import { Menu, type MenuId, Target } from "~/types/messaging";
 
+type SidePanelApi = {
+  setPanelBehavior?: (options: {
+    openPanelOnActionClick: boolean;
+  }) => Promise<void>;
+};
+
+function configureSidePanel(): void {
+  const sidePanel = (browser as unknown as { sidePanel?: SidePanelApi })
+    .sidePanel;
+  if (typeof sidePanel?.setPanelBehavior !== "function") return;
+
+  void sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: false })
+    .catch((error) => {
+      console.error("[ChineseFind] Failed to configure side panel", error);
+    });
+}
+
 export default defineBackground(() => {
+  configureSidePanel();
+
   const CONVERT_PAGE_TO_TRADITIONAL_MENU_ID: MenuId =
     "convert-page-to-traditional";
   const CONVERT_PAGE_TO_SIMPLIFIED_MENU_ID: MenuId =

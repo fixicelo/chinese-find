@@ -7,6 +7,7 @@
  */
 
 import {
+  colorSettingToRgba,
   getSettings,
   subscribeToSettings,
   type UserSettings,
@@ -18,6 +19,11 @@ import {
   type SearchOptions,
 } from "./dom-search";
 import * as highlight from "./highlighting";
+import {
+  hideResultHud,
+  initResultHud,
+  updateResultHud,
+} from "./result-hud";
 
 // ============================================================================
 // Module State
@@ -30,6 +36,27 @@ let currentIndex = -1;
 let currentKeyword = "";
 let searchGeneration = 0;
 
+/** Maximum snippets sent to preview UIs such as the side panel. */
+const MAX_PREVIEW_BATCH = 200;
+
+export type SearchResultItem = {
+  index: number;
+  snippet: string;
+  text: string;
+  term: number;
+  color: string;
+};
+
+export type SearchResultsPayload = {
+  keyword: string;
+  count: number;
+  index: number;
+  items: SearchResultItem[];
+  truncated: boolean;
+};
+
+const searchStateListeners = new Set<() => void>();
+
 /** Search/interaction behavior derived from user settings. */
 const behavior = {
   matchVariants: true,
@@ -37,7 +64,9 @@ const behavior = {
   multiTerm: true,
   keepHighlights: true,
   inPageShortcuts: true,
+  showHud: true,
   locatePulse: false,
+  matchHighlightColors: [] as string[],
 };
 
 function searchOptions(): SearchOptions {
@@ -62,7 +91,11 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
   behavior.multiTerm = settings.multiTerm;
   behavior.keepHighlights = settings.keepHighlights;
   behavior.inPageShortcuts = settings.inPageShortcuts;
+  behavior.showHud = settings.showHud;
   behavior.locatePulse = settings.locatePulse;
+  behavior.matchHighlightColors = settings.matchHighlights.map(
+    colorSettingToRgba,
+  );
   return affectsResults;
 }
 
@@ -107,6 +140,11 @@ let initialized = false;
 
 async function initSearchController(): Promise<void> {
   highlightContainer = highlight.initHighlightContainer();
+  initResultHud({
+    onPrevious: () => navigate(-1),
+    onNext: () => navigate(1),
+    onClose: () => clearSearch(),
+  });
 
   const settings = await getSettings();
   highlight.applyHighlightSettings(settings);
@@ -119,6 +157,7 @@ async function initSearchController(): Promise<void> {
       void runSearch(true);
     } else {
       highlight.renderHighlights(highlightContainer, matches, currentIndex);
+      updateHud();
     }
   });
 
@@ -244,6 +283,45 @@ export function getSearchState(): {
   };
 }
 
+/** Subscribes to search-state changes for live previews such as the sidebar. */
+export function subscribeToSearchState(listener: () => void): () => void {
+  searchStateListeners.add(listener);
+  return () => {
+    searchStateListeners.delete(listener);
+  };
+}
+
+function notifySearchState(): void {
+  for (const listener of searchStateListeners) {
+    listener();
+  }
+}
+
+/** Returns the current results (with snippets) for preview UIs. */
+export function getSearchResults(
+  offset = 0,
+  limit = MAX_PREVIEW_BATCH,
+): SearchResultsPayload {
+  const start = Math.max(0, offset);
+  const end = Math.min(matches.length, start + Math.max(1, limit));
+  return {
+    keyword: currentKeyword,
+    count: matches.length,
+    index: currentIndex,
+    items: matches.slice(start, end).map((match, index) => ({
+      index: start + index,
+      snippet: match.snippet,
+      text: match.range.toString(),
+      term: match.term,
+      color:
+        behavior.matchHighlightColors[
+          match.term % behavior.matchHighlightColors.length
+        ] ?? "rgba(255, 234, 0, 0.5)",
+    })),
+    truncated: end < matches.length,
+  };
+}
+
 /**
  * Re-runs the current search against the updated DOM. Used after operations
  * that rewrite text nodes in place (e.g. page conversion), which collapse the
@@ -278,6 +356,8 @@ export function clearSearch(): void {
     currentIndex = -1;
   });
   stopDomObserver();
+  hideResultHud();
+  notifySearchState();
 }
 
 /**
@@ -313,6 +393,19 @@ function parseSearchTerms(raw: string): string[] {
   return trimmed.split(/\s+/);
 }
 
+function updateHud(): void {
+  if (behavior.showHud) {
+    updateResultHud({
+      keyword: currentKeyword,
+      count: matches.length,
+      index: currentIndex,
+    });
+  } else {
+    hideResultHud();
+  }
+  notifySearchState();
+}
+
 async function runSearch(isAutomatic = false): Promise<void> {
   if (!document.body) return;
 
@@ -328,6 +421,8 @@ async function runSearch(isAutomatic = false): Promise<void> {
       currentIndex = -1;
     });
     stopDomObserver();
+    hideResultHud();
+    notifySearchState();
     return;
   }
 
@@ -373,6 +468,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
       }
       currentIndex = newIndex !== -1 ? newIndex : 0;
       highlight.renderHighlights(highlightContainer, matches, currentIndex);
+      updateHud();
     } else {
       navigate(0);
     }
@@ -383,6 +479,8 @@ async function runSearch(isAutomatic = false): Promise<void> {
       currentIndex = -1;
     });
     stopDomObserver();
+    hideResultHud();
+    notifySearchState();
   }
 }
 
@@ -532,19 +630,18 @@ function scrollRangeIntoView(range: Range): void {
   window.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
 }
 
-function navigate(step: number): void {
+function goToIndex(index: number, pulse: boolean): void {
   if (matches.length === 0) return;
 
-  currentIndex =
-    step === 0 ? 0 : (currentIndex + step + matches.length) % matches.length;
-
+  currentIndex = ((index % matches.length) + matches.length) % matches.length;
   highlight.renderHighlights(highlightContainer, matches, currentIndex);
+  updateHud();
 
   const current = matches[currentIndex]?.range;
-  if (!current) return;
+  if (current === undefined) return;
 
   // Skip scrolling entirely when the match is already fully visible.
-  if (!highlight.isRangeFullyVisible(current)) {
+  if (highlight.isRangeFullyVisible(current) === false) {
     try {
       scrollRangeIntoView(current);
     } catch {
@@ -554,7 +651,21 @@ function navigate(step: number): void {
 
   // Guide the eye on explicit navigation only; pulsing on every keystroke
   // (step 0 lands on the first match of each new search) would be noisy.
-  if (step !== 0 && behavior.locatePulse) {
+  if (pulse && behavior.locatePulse) {
     highlight.pulseAtRange(current);
   }
+}
+
+function navigate(step: number): void {
+  if (matches.length === 0) return;
+  goToIndex(step === 0 ? 0 : currentIndex + step, step !== 0);
+}
+
+/** Navigates directly to a result index (used by preview/sidebar UIs). */
+export function navigateTo(
+  index: number,
+  pulse = true,
+): { count: number; index: number } {
+  goToIndex(index, pulse);
+  return { count: matches.length, index: currentIndex };
 }

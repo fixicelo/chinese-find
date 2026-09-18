@@ -64,7 +64,7 @@ describe("Highlight API rendering", () => {
       { startContainer: node },
       { startContainer: node },
     ] as unknown as Range[];
-    const matches = ranges.map((range) => ({ range, term: 0 }));
+    const matches = ranges.map((range) => ({ range, term: 0, snippet: "x" }));
 
     renderHighlights(container, matches, 0);
     expect(MockHighlight.instances).toBe(6);

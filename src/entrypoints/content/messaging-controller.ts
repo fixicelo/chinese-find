@@ -3,12 +3,15 @@ import { convertPage } from "./page-conversion";
 import {
   applySearchKeyword,
   ensureSearchController,
+  getSearchResults,
   getSearchState,
   handlePopupDisconnect,
   navigateMatches,
+  navigateTo,
   refreshSearch,
   resumeDomObserver,
   suspendDomObserver,
+  subscribeToSearchState,
 } from "./search-controller";
 
 /**
@@ -33,6 +36,22 @@ async function convertPageAndRefresh(target: Target) {
  * - `onConnect` handles the popup port for bidirectional communication.
  */
 export function registerMessaging(): void {
+  const sidebarPorts = new Set<Browser.runtime.Port>();
+
+  const broadcastToSidebars = (): void => {
+    if (sidebarPorts.size === 0) return;
+    const payload = getSearchState();
+    for (const port of sidebarPorts) {
+      try {
+        port.postMessage({ type: "results-meta", ...payload });
+      } catch {
+        // Port may have disconnected between iteration and send.
+      }
+    }
+  };
+
+  subscribeToSearchState(broadcastToSidebars);
+
   // ------------------------------------------------------------------
   // One-shot messages (background → content script)
   // ------------------------------------------------------------------
@@ -69,7 +88,12 @@ export function registerMessaging(): void {
   // Port-based messaging (popup ↔ content script)
   // ------------------------------------------------------------------
   browser.runtime.onConnect.addListener((port) => {
-    if (port.name !== "chinese-find-popup") return;
+    const isSidebar = port.name === "chinese-find-sidebar";
+    if (port.name !== "chinese-find-popup" && isSidebar === false) return;
+
+    if (isSidebar) {
+      sidebarPorts.add(port);
+    }
 
     port.onMessage.addListener(async (msg: any) => {
       try {
@@ -78,12 +102,20 @@ export function registerMessaging(): void {
         switch (msg.type) {
           case "search": {
             const result = await applySearchKeyword(msg.query ?? "");
-            port.postMessage({ type: "search-result", ...result });
+            port.postMessage({
+              type: "search-result",
+              reason: "search",
+              ...result,
+            });
             break;
           }
           case "navigate": {
             const result = navigateMatches(msg.step ?? 1);
-            port.postMessage({ type: "search-result", ...result });
+            port.postMessage({
+              type: "search-result",
+              reason: "navigate",
+              ...result,
+            });
             break;
           }
           case "get-state": {
@@ -91,10 +123,39 @@ export function registerMessaging(): void {
             port.postMessage({ type: "state", ...state });
             break;
           }
+          case "get-selection": {
+            port.postMessage({
+              type: "selection",
+              text: window.getSelection()?.toString() ?? "",
+            });
+            break;
+          }
+          case "get-results": {
+            const offset = Number(msg.offset) || 0;
+            const limit = Number(msg.limit) || 200;
+            port.postMessage({
+              type: "results",
+              ...getSearchResults(offset, limit),
+            });
+            break;
+          }
+          case "navigate-to": {
+            const result = navigateTo(Number(msg.index) || 0, true);
+            port.postMessage({
+              type: "search-result",
+              reason: "navigate",
+              ...result,
+            });
+            break;
+          }
           case "convert-page": {
             const result = await convertPageAndRefresh(msg.target);
             if (getSearchState().keyword) {
-              port.postMessage({ type: "search-result", ...result });
+              port.postMessage({
+                type: "search-result",
+                reason: "search",
+                ...result,
+              });
             }
             break;
           }
@@ -105,6 +166,11 @@ export function registerMessaging(): void {
     });
 
     port.onDisconnect.addListener(() => {
+      if (isSidebar) {
+        sidebarPorts.delete(port);
+        return;
+      }
+
       // By default highlights persist (the popup closes on any page click);
       // the "keep highlights" setting controls whether this clears instead.
       handlePopupDisconnect();

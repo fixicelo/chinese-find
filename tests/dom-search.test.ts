@@ -193,33 +193,10 @@ describe("limits and cancellation", () => {
   });
 
   it("does not let hidden matches consume the visible cap", async () => {
-    const originalGetClientRects = Range.prototype.getClientRects;
-    const emptyRects = [] as unknown as DOMRectList;
-    (emptyRects as unknown as { item: (i: number) => DOMRect | null }).item =
-      () => null;
-
-    Range.prototype.getClientRects = function getClientRects(
-      this: Range,
-    ): DOMRectList {
-      const container = this.commonAncestorContainer;
-      const element =
-        container.nodeType === Node.ELEMENT_NODE
-          ? (container as Element)
-          : container.parentElement;
-      if (element?.closest(".hidden-test")) {
-        return emptyRects;
-      }
-      return originalGetClientRects.call(this);
-    };
-
-    try {
-      document.body.innerHTML =
-        `<div class="hidden-test">${"x ".repeat(MAX_MATCHES + 100)}</div>` +
-        "<p>x</p>";
-      expect(texts(await search("x"))).toEqual(["x"]);
-    } finally {
-      Range.prototype.getClientRects = originalGetClientRects;
-    }
+    document.body.innerHTML =
+      `<div style="display:none">${"x ".repeat(MAX_MATCHES + 100)}</div>` +
+      "<p>x</p>";
+    expect(texts(await search("x"))).toEqual(["x"]);
   });
 
   it("ignores CSS-hidden text when the layout engine reports a box", async () => {
@@ -237,10 +214,10 @@ describe("limits and cancellation", () => {
     expect(texts(await search("needle"))).toEqual([]);
   });
 
-  it("ignores layout boxes outside the document bounds", async () => {
+  it("finds normal-sized boxes outside the current viewport", async () => {
     const originalGetClientRects = Range.prototype.getClientRects;
     Range.prototype.getClientRects = function getClientRects(): DOMRectList {
-      const rect = new DOMRect(-200, 0, 10, 10);
+      const rect = new DOMRect(0, 5000, 100, 20);
       const list = [rect] as unknown as DOMRectList;
       (list as unknown as { item: (i: number) => DOMRect | null }).item = (
         i: number,
@@ -250,7 +227,7 @@ describe("limits and cancellation", () => {
 
     try {
       document.body.innerHTML = "<p>needle</p>";
-      expect(await search("needle")).toEqual([]);
+      expect(texts(await search("needle"))).toEqual(["needle"]);
     } finally {
       Range.prototype.getClientRects = originalGetClientRects;
     }

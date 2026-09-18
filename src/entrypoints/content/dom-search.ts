@@ -53,6 +53,8 @@ const MAX_TERMS = 5;
 export type SearchMatch = {
   range: Range;
   term: number;
+  /** Nearby original text used by preview UIs such as the side panel. */
+  snippet: string;
 };
 
 /** How long the search may hog the main thread before yielding. */
@@ -521,22 +523,21 @@ function isRangePainted(range: Range): boolean {
     const container = range.commonAncestorContainer;
     if (isCssHidden(container)) return false;
 
-    const root = document.documentElement;
+    let sawRect = false;
     for (const rect of range.getClientRects()) {
+      sawRect = true;
       if (rect.width <= 1 && rect.height <= 1) continue;
-
-      // Ignore layout boxes that are painted outside the document bounds,
-      // such as off-screen screen-reader labels.
-      if (rect.right < 0 || rect.bottom < 0) continue;
-      if (root.scrollWidth > 0 && rect.left > root.scrollWidth) continue;
-      if (root.scrollHeight > 0 && rect.top > root.scrollHeight) continue;
 
       const clipped = getPaintedClippedRect(rect, container);
       if (clipped && clipped.width > 1 && clipped.height > 1) {
         return true;
       }
     }
-    return false;
+
+    // Off-screen content (for example content-visibility: auto) can report no
+    // boxes until it is scrolled into view. Treat it as searchable unless CSS
+    // visibility checks above proved it hidden.
+    return sawRect === false;
   } catch {
     return false;
   }
@@ -694,7 +695,13 @@ export async function performSearch(
 
       const range = createBlockRange(block, hit.start, hit.end);
       if (range && isRangePainted(range)) {
-        matches.push({ range, term: hit.term });
+        const snippetStart = Math.max(0, hit.start - 24);
+        const snippetEnd = Math.min(block.text.length, hit.end + 24);
+        matches.push({
+          range,
+          term: hit.term,
+          snippet: block.text.slice(snippetStart, snippetEnd),
+        });
         if (matches.length >= MAX_MATCHES) break;
       }
     }

@@ -35,6 +35,11 @@ export class CharConverter {
     }
     return result;
   }
+
+  /** Returns the flattened one-to-one mapping for fallback normalization. */
+  getMapping(): MappingTable {
+    return this.mapping;
+  }
 }
 
 /** Short keys for the two conversion directions. */
@@ -133,6 +138,33 @@ async function loadSearchMap(): Promise<Map<string, string>> {
   return new Map(Object.entries(payload as Record<string, string>));
 }
 
+async function buildFallbackSearchMap(): Promise<Map<string, string>> {
+  await ensureConverter("s");
+  const mapping = converters.s?.getMapping();
+  if (mapping === undefined) return new Map();
+
+  const resolve = (char: string): string => {
+    const seen = new Set<string>();
+    let current = char;
+    while (mapping[current] && seen.has(current) === false) {
+      seen.add(current);
+      const next = mapping[current];
+      if (next === current) break;
+      current = next;
+    }
+    return current;
+  };
+
+  const fallback = new Map<string, string>();
+  for (const key of Object.keys(mapping)) {
+    const representative = resolve(key);
+    if (representative !== key) {
+      fallback.set(key, representative);
+    }
+  }
+  return fallback;
+}
+
 /**
  * Ensures the build-time search normalization map is loaded.
  * Loads are deduplicated; failed loads may retry on the next call.
@@ -147,6 +179,11 @@ export function ensureSearchMap(): Promise<void> {
     } catch (e) {
       pendingSearchMap = null;
       console.error("[ChineseFind] Failed to load search map", e);
+      try {
+        searchNormalization.map = await buildFallbackSearchMap();
+      } catch (fallbackError) {
+        console.error("[ChineseFind] Failed to build fallback map", fallbackError);
+      }
     }
   })();
   pendingSearchMap = load;

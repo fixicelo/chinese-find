@@ -9,6 +9,7 @@ import {
   updateSettings,
 } from "../../shared/settings-logic";
 import { debounce } from "../../shared/utils";
+import { clearSearchHistory } from "../../shared/search-history";
 
 const TERM_LABELS = ["詞 1（單詞搜尋）", "詞 2", "詞 3", "詞 4", "詞 5"];
 
@@ -105,6 +106,28 @@ if (app) {
             </div>
           </section>
           <section class="options-card">
+            <h2 class="card-title">介面</h2>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="show-hud">顯示頁內狀態 HUD</label>
+                <label class="switch"><input type="checkbox" id="show-hud" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">搜尋時在頁面右下角顯示關鍵字與目前結果數，可直接上/下一個或關閉。預設關閉。</p>
+            </div>
+            <div class="field-group">
+              <div class="toggle-control">
+                <label for="save-history">儲存最近搜尋</label>
+                <label class="switch"><input type="checkbox" id="save-history" /><span class="slider"></span></label>
+              </div>
+              <p class="field-desc">關閉後不會再記錄新的搜尋，但不會自動刪除已存在的紀錄。</p>
+            </div>
+            <div class="field-group">
+              <label for="clear-history">搜尋紀錄</label>
+              <button type="button" id="clear-history" class="button">清除最近搜尋</button>
+              <p class="field-desc">最近搜尋只儲存在本機，不會同步到其他裝置。</p>
+            </div>
+          </section>
+          <section class="options-card">
             <h2 class="card-title">主題</h2>
             <div class="card-content">
               <fieldset class="theme-selector">
@@ -171,7 +194,11 @@ const dom = {
   inPageShortcuts: document.querySelector<HTMLInputElement>(
     "#in-page-shortcuts",
   ),
+  showHud: document.querySelector<HTMLInputElement>("#show-hud"),
+  saveSearchHistory:
+    document.querySelector<HTMLInputElement>("#save-history"),
   locatePulse: document.querySelector<HTMLInputElement>("#locate-pulse"),
+  clearHistory: document.querySelector<HTMLButtonElement>("#clear-history"),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
   saveStatus: document.getElementById("save-status"),
@@ -210,6 +237,9 @@ function hydrateUI(s: UserSettings) {
   if (dom.multiTerm) dom.multiTerm.checked = s.multiTerm;
   if (dom.keepHighlights) dom.keepHighlights.checked = s.keepHighlights;
   if (dom.inPageShortcuts) dom.inPageShortcuts.checked = s.inPageShortcuts;
+  if (dom.showHud) dom.showHud.checked = s.showHud;
+  if (dom.saveSearchHistory)
+    dom.saveSearchHistory.checked = s.saveSearchHistory;
   if (dom.locatePulse) dom.locatePulse.checked = s.locatePulse;
 
   updatePreview(s);
@@ -302,6 +332,9 @@ function setupListeners() {
       partial.keepHighlights = dom.keepHighlights.checked;
     if (dom.inPageShortcuts)
       partial.inPageShortcuts = dom.inPageShortcuts.checked;
+    if (dom.showHud) partial.showHud = dom.showHud.checked;
+    if (dom.saveSearchHistory)
+      partial.saveSearchHistory = dom.saveSearchHistory.checked;
     if (dom.locatePulse) partial.locatePulse = dom.locatePulse.checked;
     queueSettingsSave(partial);
   };
@@ -322,7 +355,13 @@ function setupListeners() {
   dom.multiTerm?.addEventListener("change", onBehaviorChange);
   dom.keepHighlights?.addEventListener("change", onBehaviorChange);
   dom.inPageShortcuts?.addEventListener("change", onBehaviorChange);
+  dom.showHud?.addEventListener("change", onBehaviorChange);
+  dom.saveSearchHistory?.addEventListener("change", onBehaviorChange);
   dom.locatePulse?.addEventListener("change", onBehaviorChange);
+
+  dom.clearHistory?.addEventListener("click", () => {
+    void clearSearchHistory().then(() => showSaveStatus("已清除紀錄"));
+  });
 
   dom.resetAll?.addEventListener("click", async () => {
     if (!confirm("您確定要將所有設定重設為預設值嗎？")) return;

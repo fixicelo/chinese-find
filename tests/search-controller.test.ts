@@ -52,8 +52,10 @@ vi.mock("../src/shared/settings-logic", () => ({
     multiTerm: true,
     keepHighlights: true,
     inPageShortcuts: true,
+    showHud: true,
     locatePulse: false,
   }),
+  colorSettingToRgba: () => "rgba(255, 234, 0, 0.5)",
   subscribeToSettings: () => () => {},
 }));
 

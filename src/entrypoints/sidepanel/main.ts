@@ -1,0 +1,510 @@
+import "./style.css";
+import { createSearchInputController } from "../../shared/search-input";
+import type { SearchInputController } from "../../shared/search-input";
+import {
+  addSearchHistory,
+  getSearchHistory,
+  removeSearchHistory,
+  type SearchHistoryEntry,
+} from "../../shared/search-history";
+
+type ResultItem = {
+  index: number;
+  snippet: string;
+  text: string;
+  term: number;
+  color: string;
+};
+
+type ResultsPayload = {
+  keyword: string;
+  count: number;
+  index: number;
+  items: ResultItem[];
+  truncated: boolean;
+};
+
+let port: ReturnType<typeof browser.tabs.connect> | null = null;
+let connectionGeneration = 0;
+
+const BATCH_SIZE = 200;
+const loadedItems = new Map<number, ResultItem>();
+let totalCount = 0;
+let currentIndex = -1;
+let currentKeyword = "";
+let hasMore = false;
+let loading = false;
+let pendingOffset: number | null = null;
+let searchInput: SearchInputController | null = null;
+let reconnectTimer: number | undefined;
+let reconnectAttempts = 0;
+const MAX_RECONNECT_ATTEMPTS = 5;
+
+const input = document.getElementById("sidebar-query") as HTMLInputElement | null;
+const clearButton = document.getElementById("sidebar-clear");
+const counter = document.getElementById("sidebar-counter");
+const statusEl = document.getElementById("sidebar-status");
+const list = document.getElementById("sidebar-list");
+const optionsButton = document.getElementById("sidebar-options");
+const recentContainer = document.getElementById("sidebar-recent");
+const recentList = document.getElementById("sidebar-recent-list");
+let recentSearches: SearchHistoryEntry[] = [];
+
+function send(msg: Record<string, unknown>): void {
+  try {
+    port?.postMessage(msg);
+  } catch {
+    // Port may be disconnected.
+  }
+}
+
+function updateClearButton(): void {
+  if (clearButton === null || input === null) return;
+  clearButton.toggleAttribute("hidden", input.value.length === 0);
+}
+
+function renderRecentSearches(): void {
+  if (recentContainer === null || recentList === null) return;
+
+  const inputEmpty = (input?.value.trim().length ?? 0) === 0;
+  const show = recentSearches.length > 0 && inputEmpty;
+  recentContainer.toggleAttribute("hidden", show === false);
+
+  recentList.replaceChildren(
+    ...recentSearches.map((entry) => {
+      const chip = document.createElement("span");
+      chip.className = "recent-item";
+
+      const queryButton = document.createElement("button");
+      queryButton.type = "button";
+      queryButton.className = "recent-query";
+      queryButton.textContent = entry.query;
+      queryButton.title = entry.query;
+      queryButton.addEventListener("click", () => {
+        if (input === null) return;
+        searchInput?.syncQuery(entry.query, true);
+        renderRecentSearches();
+        void startSearch(entry.query, true);
+      });
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "recent-remove";
+      removeButton.textContent = "×";
+      removeButton.title = "刪除";
+      removeButton.setAttribute("aria-label", `刪除 ${entry.query}`);
+      removeButton.addEventListener("click", () => {
+        void removeSearchHistory(entry.query).then((history) => {
+          recentSearches = history;
+          renderRecentSearches();
+        });
+      });
+
+      chip.append(queryButton, removeButton);
+      return chip;
+    }),
+  );
+}
+
+async function refreshRecentSearches(): Promise<void> {
+  recentSearches = await getSearchHistory();
+  renderRecentSearches();
+}
+
+function requestBatch(offset: number): void {
+  if (offset < 0) return;
+  if (loading) {
+    pendingOffset = offset;
+    return;
+  }
+  loading = true;
+  send({ type: "get-results", offset, limit: BATCH_SIZE });
+}
+
+function focusCurrentItem(): void {
+  if (currentIndex < 0 || list === null) return;
+  const button = list.querySelector<HTMLButtonElement>(
+    `[data-index="${currentIndex}"]`,
+  );
+  button?.scrollIntoView({ block: "nearest" });
+}
+
+function renderItems(): void {
+  if (counter !== null) {
+    if (currentKeyword.length === 0) {
+      counter.setAttribute("hidden", "");
+    } else {
+      counter.textContent =
+        totalCount > 0 ? `${currentIndex + 1}/${totalCount}` : "找不到";
+      counter.removeAttribute("hidden");
+    }
+  }
+  if (list === null || statusEl === null) return;
+
+  list.replaceChildren();
+  if (currentKeyword.length === 0) {
+    statusEl.textContent = "在頁面上開啟搜尋，或在此輸入關鍵字";
+    return;
+  }
+  if (totalCount === 0) {
+    statusEl.textContent = "找不到結果";
+    return;
+  }
+
+  const items = Array.from(loadedItems.values()).sort(
+    (a, b) => a.index - b.index,
+  );
+  statusEl.textContent = hasMore
+    ? `已載入 ${items.length} / ${totalCount}`
+    : `共 ${totalCount} 個結果`;
+
+  const fragment = document.createDocumentFragment();
+  items.forEach((item) => {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "result-item";
+    button.dataset.index = String(item.index);
+    if (item.index === currentIndex) button.classList.add("current");
+    button.addEventListener("click", () => {
+      send({ type: "navigate-to", index: item.index });
+    });
+
+    const dot = document.createElement("span");
+    dot.className = "result-term";
+    dot.style.backgroundColor = item.color;
+    const text = document.createElement("span");
+    const snippet = item.snippet.replace(/\s+/g, " ").trim() || "(空白)";
+    const matchIndex =
+      item.text.length > 0
+        ? snippet.toLowerCase().indexOf(item.text.toLowerCase())
+        : -1;
+    if (matchIndex >= 0) {
+      const mark = document.createElement("mark");
+      mark.textContent = snippet.slice(
+        matchIndex,
+        matchIndex + item.text.length,
+      );
+      mark.style.backgroundColor = item.color;
+      text.append(
+        snippet.slice(0, matchIndex),
+        mark,
+        snippet.slice(matchIndex + item.text.length),
+      );
+    } else {
+      text.textContent = snippet;
+    }
+    button.append(dot, text);
+    li.appendChild(button);
+    fragment.appendChild(li);
+  });
+
+  if (hasMore) {
+    const li = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "result-item load-more";
+    button.textContent = "載入更多";
+    button.addEventListener("click", () => {
+      const lastIndex = items.length > 0 ? items[items.length - 1].index : -1;
+      requestBatch(lastIndex + 1);
+    });
+    li.appendChild(button);
+    fragment.appendChild(li);
+  }
+
+  list.replaceChildren(fragment);
+  focusCurrentItem();
+}
+
+function handleMessage(msg: any): void {
+  if (msg.type === "results-meta") {
+    reconnectAttempts = 0;
+    clearReconnectTimer();
+    const keyword = String(msg.keyword ?? "");
+    if (keyword !== currentKeyword) {
+      currentKeyword = keyword;
+      loadedItems.clear();
+      hasMore = false;
+    }
+    totalCount = Number(msg.count) || 0;
+    currentIndex = Number(msg.index);
+
+    searchInput?.syncQuery(keyword);
+
+    if (
+      currentIndex >= 0 &&
+      loadedItems.has(currentIndex) === false &&
+      totalCount > 0
+    ) {
+      requestBatch(Math.floor(currentIndex / BATCH_SIZE) * BATCH_SIZE);
+      return;
+    }
+    renderItems();
+    return;
+  }
+
+  if (msg.type === "results") {
+    reconnectAttempts = 0;
+    clearReconnectTimer();
+    const payload = msg as ResultsPayload;
+    if (payload.keyword !== currentKeyword) {
+      currentKeyword = payload.keyword;
+      loadedItems.clear();
+    }
+    totalCount = payload.count;
+    currentIndex = payload.index;
+    searchInput?.syncQuery(payload.keyword);
+    for (const item of payload.items) {
+      loadedItems.set(item.index, item);
+    }
+    hasMore = payload.truncated;
+    loading = false;
+
+    if (pendingOffset !== null) {
+      const next = pendingOffset;
+      pendingOffset = null;
+      requestBatch(next);
+      return;
+    }
+    renderItems();
+    return;
+  }
+
+  if (msg.type === "search-result") {
+    totalCount = Number(msg.count) || 0;
+    currentIndex = Number(msg.index);
+
+    if (msg.reason === "search") {
+      loadedItems.clear();
+      currentKeyword = "";
+      hasMore = false;
+      loading = false;
+      pendingOffset = null;
+      renderItems();
+      requestBatch(0);
+      return;
+    }
+
+    renderItems();
+    if (loadedItems.has(currentIndex) === false) {
+      requestBatch(Math.floor(Math.max(0, currentIndex) / BATCH_SIZE) * BATCH_SIZE);
+    } else {
+      focusCurrentItem();
+    }
+    return;
+  }
+
+  if (msg.type === "state") {
+    currentKeyword = String(msg.keyword ?? "");
+    totalCount = Number(msg.count) || 0;
+    currentIndex = Number(msg.index);
+    loadedItems.clear();
+    hasMore = false;
+    loading = false;
+    pendingOffset = null;
+    searchInput?.syncQuery(currentKeyword, true);
+    requestBatch(0);
+  }
+}
+
+function clearReconnectTimer(): void {
+  if (reconnectTimer === undefined) return;
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+}
+
+function scheduleReconnect(): void {
+  clearReconnectTimer();
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    if (statusEl) statusEl.textContent = "已中斷連線，請重新整理頁面";
+    return;
+  }
+
+  reconnectAttempts++;
+  if (statusEl) statusEl.textContent = "連線中斷，正在重試…";
+  reconnectTimer = window.setTimeout(() => {
+    reconnectTimer = undefined;
+    void connectToActiveTab();
+  }, 1200);
+}
+
+async function connectToActiveTab(): Promise<void> {
+  clearReconnectTimer();
+  const generation = ++connectionGeneration;
+
+  if (port) {
+    try {
+      port.disconnect();
+    } catch {
+      // Ignore stale ports.
+    }
+    port = null;
+  }
+  if (list) list.replaceChildren();
+  loadedItems.clear();
+  totalCount = 0;
+  currentIndex = -1;
+  currentKeyword = "";
+  hasMore = false;
+  loading = false;
+  pendingOffset = null;
+  searchInput?.setUserEdited(false);
+
+  try {
+    const [tab] = await browser.tabs.query({
+      active: true,
+      currentWindow: true,
+    });
+    if (generation !== connectionGeneration) return;
+
+    const tabId = tab?.id;
+    if (tabId === undefined) {
+      if (statusEl) statusEl.textContent = "沒有可用頁面";
+      return;
+    }
+
+    const nextPort = browser.tabs.connect(tabId, {
+      name: "chinese-find-sidebar",
+    });
+    if (generation !== connectionGeneration) {
+      nextPort.disconnect();
+      return;
+    }
+
+    port = nextPort;
+    nextPort.onMessage.addListener((msg) => {
+      if (port !== nextPort) return;
+      handleMessage(msg);
+    });
+    nextPort.onDisconnect.addListener(() => {
+      if (port !== nextPort) return;
+      port = null;
+      scheduleReconnect();
+    });
+    send({ type: "get-results", offset: 0, limit: BATCH_SIZE });
+  } catch {
+    if (generation === connectionGeneration && statusEl) {
+      statusEl.textContent = "此頁面不支援擴充功能";
+    }
+  }
+}
+
+async function startSearch(
+  query: string,
+  addToHistory = false,
+): Promise<void> {
+  loadedItems.clear();
+  currentKeyword = query.trim();
+  totalCount = 0;
+  currentIndex = -1;
+  hasMore = false;
+  loading = false;
+  pendingOffset = null;
+  renderItems();
+  renderRecentSearches();
+
+  if (port === null) {
+    await connectToActiveTab();
+  }
+  if (port === null) {
+    if (statusEl) statusEl.textContent = "尚未連線，請切換到支援的頁面";
+    return;
+  }
+  if (statusEl) statusEl.textContent = "搜尋中…";
+  send({ type: "search", query });
+
+  if (addToHistory && query.trim().length > 0) {
+    void addSearchHistory(query).then((history) => {
+      recentSearches = history;
+      renderRecentSearches();
+    });
+  }
+}
+
+async function convertInputText(
+  target: "simplified" | "traditional",
+): Promise<void> {
+  const { converters, ensureConverter } = await import(
+    "../../shared/converter-logic"
+  );
+  const key = target === "simplified" ? "s" : "t";
+  await ensureConverter(key);
+
+  const converter = converters[key];
+  if (converter === null || input === null || input.value.length === 0) {
+    return;
+  }
+
+  const converted = converter.convert(input.value);
+  if (converted !== input.value) {
+    searchInput?.syncQuery(converted, true);
+    void startSearch(converted, true);
+  }
+}
+
+if (input) {
+  searchInput = createSearchInputController({
+    input,
+    clearButton,
+    debounceMs: 250,
+    getActiveQuery: () => currentKeyword,
+    hasResults: () => totalCount > 0,
+    onSearch: (query, explicit) => {
+      void startSearch(query, explicit);
+    },
+    onNavigate: (step) => {
+      send({ type: "navigate", step });
+    },
+    onClear: () => {
+      void startSearch("", false);
+      input.focus();
+    },
+    onInput: () => {
+      renderRecentSearches();
+    },
+  });
+}
+
+document
+  .getElementById("sidebar-input-convert-trad")
+  ?.addEventListener("click", () => {
+    void convertInputText("traditional");
+  });
+
+document
+  .getElementById("sidebar-input-convert-simp")
+  ?.addEventListener("click", () => {
+    void convertInputText("simplified");
+  });
+
+document.getElementById("sidebar-prev")?.addEventListener("click", () => {
+  send({ type: "navigate", step: -1 });
+});
+
+document.getElementById("sidebar-next")?.addEventListener("click", () => {
+  send({ type: "navigate", step: 1 });
+});
+
+optionsButton?.addEventListener("click", async () => {
+  try {
+    await browser.windows.create({
+      url: browser.runtime.getURL("/options.html"),
+      type: "popup",
+      width: 1024,
+      height: 768,
+    });
+  } catch {
+    void browser.runtime.openOptionsPage();
+  }
+});
+
+browser.tabs.onActivated.addListener(() => {
+  reconnectAttempts = 0;
+  clearReconnectTimer();
+  void connectToActiveTab();
+});
+
+updateClearButton();
+void refreshRecentSearches();
+void connectToActiveTab();

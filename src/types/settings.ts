@@ -74,6 +74,10 @@ export type UserSettings = {
   keepHighlights: boolean;
   /** Enable in-page keys: F3 / Ctrl+G navigate, Esc clears (default on). */
   inPageShortcuts: boolean;
+  /** Show a compact per-tab result HUD (default off). */
+  showHud: boolean;
+  /** Store recent search queries on this device (default on). */
+  saveSearchHistory: boolean;
   /** Play a shrinking-ring locate animation when navigating (default off). */
   locatePulse: boolean;
 };
