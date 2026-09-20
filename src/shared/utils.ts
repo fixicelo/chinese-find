@@ -1,5 +1,44 @@
 import { Menu, type Target } from "../types/messaging";
 
+/**
+ * Opens the options page in a window of its own, the way the popup and the
+ * side panel do. Calling `openOptionsPage()` directly lands in Chrome's
+ * cramped embedded view, so it is only the fallback.
+ */
+export function openOptionsWindow(): void {
+  void browser.windows
+    .create({
+      url: browser.runtime.getURL("/options.html"),
+      type: "popup",
+      width: 1024,
+      height: 768,
+    })
+    .catch(() => browser.runtime.openOptionsPage());
+}
+
+/**
+ * Splits a shortcut from `browser.commands` into display labels, e.g.
+ * "Alt+Shift+F" becomes ["⌥", "⇧", "F"] on macOS.
+ */
+export function shortcutKeyParts(raw: string): string[] {
+  const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  const labels: Record<string, string> = {
+    Command: "⌘",
+    MacCtrl: "⌃",
+    Ctrl: isMac ? "⌘" : "Ctrl",
+    Alt: isMac ? "⌥" : "Alt",
+    Shift: isMac ? "⇧" : "Shift",
+  };
+
+  return raw.split("+").map((part) => labels[part] ?? part);
+}
+
+/** Formats a shortcut from `browser.commands` as one display string. */
+export function formatShortcutKey(raw: string): string {
+  const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent);
+  return shortcutKeyParts(raw).join(isMac ? "" : "+");
+}
+
 export type Debounced<Args extends unknown[]> = ((
   ...args: Args
 ) => void) & {

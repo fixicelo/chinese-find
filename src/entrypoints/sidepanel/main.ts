@@ -1,5 +1,6 @@
 import "./style.css";
 import { createSearchInputController } from "../../shared/search-input";
+import { openOptionsWindow } from "../../shared/utils";
 import type { SearchInputController } from "../../shared/search-input";
 import {
   addSearchHistory,
@@ -486,18 +487,7 @@ document.getElementById("sidebar-next")?.addEventListener("click", () => {
   send({ type: "navigate", step: 1 });
 });
 
-optionsButton?.addEventListener("click", async () => {
-  try {
-    await browser.windows.create({
-      url: browser.runtime.getURL("/options.html"),
-      type: "popup",
-      width: 1024,
-      height: 768,
-    });
-  } catch {
-    void browser.runtime.openOptionsPage();
-  }
-});
+optionsButton?.addEventListener("click", openOptionsWindow);
 
 browser.tabs.onActivated.addListener(() => {
   reconnectAttempts = 0;

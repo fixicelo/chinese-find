@@ -4,6 +4,7 @@ import {
   Theme,
 } from "../../shared/settings-logic";
 import { converters, ensureConverter } from "../../shared/converter-logic";
+import { openOptionsWindow } from "../../shared/utils";
 import {
   createSearchInputController,
   type SearchInputController,
@@ -177,14 +178,9 @@ document.getElementById("popup-convert-simp")?.addEventListener("click", () => {
   sendToContentScript({ type: "convert-page", target: "simplified" });
 });
 
-document.getElementById("popup-options")?.addEventListener("click", () => {
-  browser.windows.create({
-    url: browser.runtime.getURL("/options.html"),
-    type: "popup",
-    width: 1024,
-    height: 768,
-  });
-});
+document
+  .getElementById("popup-options")
+  ?.addEventListener("click", openOptionsWindow);
 
 document.getElementById("popup-sidebar")?.addEventListener("click", async () => {
   const sidePanel = (
@@ -368,10 +364,17 @@ async function main(): Promise<void> {
 
       if (msg.type === "search-result") {
         updateCounter(msg.count, msg.index);
-      } else if (msg.type === "state" && msg.keyword) {
-        searchInput?.syncQuery(msg.keyword, true);
-        lastSearchedKeyword = msg.keyword;
-        renderRecentSearches();
+      } else if (msg.type === "state") {
+        // Push updates also arrive for searches started elsewhere (the
+        // selection context menu, a re-search after page changes), so the
+        // popup can open before the search finishes and still catch up.
+        if (typeof msg.keyword === "string" && msg.keyword !== lastSearchedKeyword) {
+          if (msg.keyword) {
+            searchInput?.syncQuery(msg.keyword, true);
+          }
+          lastSearchedKeyword = msg.keyword;
+          renderRecentSearches();
+        }
         updateCounter(msg.count, msg.index);
       } else if (msg.type === "selection" && typeof msg.text === "string") {
         const selection = msg.text.trim();

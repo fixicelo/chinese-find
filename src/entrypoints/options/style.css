@@ -285,6 +285,20 @@ input[type="range"] {
   line-height: 1.5;
 }
 
+.shortcut-status {
+  margin-bottom: 6px;
+  font-weight: 600;
+  color: var(--fg-default);
+}
+
+.shortcut-status.is-ok {
+  color: var(--brand-color);
+}
+
+.shortcut-status.is-warning {
+  color: var(--destructive-color);
+}
+
 .save-status {
   opacity: 0;
   transform: translateY(0.25rem);

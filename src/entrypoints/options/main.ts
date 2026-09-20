@@ -8,7 +8,7 @@ import {
   type UserSettings,
   updateSettings,
 } from "../../shared/settings-logic";
-import { debounce } from "../../shared/utils";
+import { debounce, formatShortcutKey } from "../../shared/utils";
 import { clearSearchHistory } from "../../shared/search-history";
 
 const TERM_LABELS = ["詞 1（單詞搜尋）", "詞 2", "詞 3", "詞 4", "詞 5"];
@@ -159,6 +159,7 @@ if (app) {
           <section class="options-card">
             <h2 class="card-title">快捷鍵</h2>
             <div class="card-content">
+              <p class="capture-hint shortcut-status" id="shortcut-status">目前快捷鍵：讀取中…</p>
               <p class="capture-hint">請前往瀏覽器的擴充功能快捷鍵設定頁面自訂快捷鍵。</p>
               <button class="button primary" id="open-shortcuts">開啟快捷鍵設定</button>
             </div>
@@ -200,6 +201,7 @@ const dom = {
   locatePulse: document.querySelector<HTMLInputElement>("#locate-pulse"),
   clearHistory: document.querySelector<HTMLButtonElement>("#clear-history"),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
+  shortcutStatus: document.querySelector<HTMLElement>("#shortcut-status"),
   resetAll: document.querySelector<HTMLButtonElement>("#reset-all"),
   saveStatus: document.getElementById("save-status"),
 };
@@ -398,11 +400,57 @@ function setupListeners() {
       });
     } catch {
       // Older Firefox: neither API nor privileged URL is available.
-      alert(
-        "請開啟 附加元件管理員（about:addons）→ 右上角齒輪選單 →「管理擴充套件快速鍵」",
+      setShortcutStatus(
+        "此瀏覽器不讓擴充功能開啟快捷鍵頁面。請開啟 附加元件管理員（about:addons）→ 右上角齒輪選單 →「管理擴充套件快速鍵」。",
+        "warning",
       );
     }
   });
+
+  void refreshShortcutStatus();
+  // The shortcut can be changed while this tab stays open.
+  window.addEventListener("focus", () => void refreshShortcutStatus());
+}
+
+// --- Keyboard shortcut status ---
+
+function setShortcutStatus(message: string, tone: "muted" | "ok" | "warning") {
+  const el = dom.shortcutStatus;
+  if (!el) return;
+  el.textContent = message;
+  el.classList.toggle("is-ok", tone === "ok");
+  el.classList.toggle("is-warning", tone === "warning");
+}
+
+/**
+ * Shows the shortcut the browser actually assigned. The manifest only carries
+ * a suggestion: Chrome drops it when it clashes with an existing shortcut or
+ * another extension, and the command then silently has none.
+ */
+async function refreshShortcutStatus(): Promise<void> {
+  if (!dom.shortcutStatus) return;
+
+  try {
+    const commands = await browser.commands.getAll();
+    const actionCommand = commands.find(
+      (command) =>
+        command.name === "_execute_action" ||
+        command.name === "_execute_browser_action",
+    );
+    const shortcut = actionCommand?.shortcut ?? "";
+
+    if (shortcut) {
+      setShortcutStatus(`目前快捷鍵：${formatShortcutKey(shortcut)}`, "ok");
+    } else {
+      setShortcutStatus(
+        "目前沒有快捷鍵。建議的按鍵可能與其他擴充功能或瀏覽器快捷鍵衝突，請按下方按鈕手動指定。",
+        "warning",
+      );
+    }
+  } catch (error) {
+    console.error("[ChineseFind] Failed to read commands", error);
+    setShortcutStatus("", "muted");
+  }
 }
 
 let saveStatusTimeout: number;

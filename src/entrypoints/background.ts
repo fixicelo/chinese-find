@@ -28,7 +28,7 @@ export default defineBackground(() => {
     "convert-page-to-simplified";
   const SEARCH_SELECTION_MENU_ID: MenuId = "search-selection";
 
-  browser.runtime.onInstalled.addListener(async () => {
+  browser.runtime.onInstalled.addListener(async (details) => {
     try {
       await browser.contextMenus.removeAll();
     } catch (error) {
@@ -68,6 +68,13 @@ export default defineBackground(() => {
       title: "搜尋選取的文字",
       contexts: ["selection"],
     });
+
+    if (details.reason === "install") {
+      const onboardingUrl = browser.runtime.getURL(
+        "/onboarding.html" as Parameters<typeof browser.runtime.getURL>[0],
+      );
+      void browser.tabs.create({ url: onboardingUrl });
+    }
   });
 
   const openActionPopup = async (): Promise<void> => {
@@ -96,15 +103,26 @@ export default defineBackground(() => {
       } else if (menuId === SEARCH_SELECTION_MENU_ID) {
         const selectionText = info.selectionText;
         if (selectionText) {
-          await browser.tabs.sendMessage(tabId, {
-            menu: Menu.SearchSelection,
-            text: selectionText,
-          });
+          // Kick the search off, but open the popup before awaiting it:
+          // action.openPopup() needs the click's user gesture, and an await
+          // in between can spend it. The popup is pushed the result once the
+          // content script finishes, so opening first loses nothing.
+          const search = browser.tabs
+            .sendMessage(tabId, {
+              menu: Menu.SearchSelection,
+              text: selectionText,
+            })
+            .catch((error) => {
+              console.error("[ChineseFind] Failed to search selection", error);
+            });
+
           try {
             await openActionPopup();
           } catch (error) {
             console.error("[ChineseFind] Failed to open popup", error);
           }
+
+          await search;
         }
       }
     } catch (error) {

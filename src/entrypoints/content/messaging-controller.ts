@@ -37,20 +37,35 @@ async function convertPageAndRefresh(target: Target) {
  */
 export function registerMessaging(): void {
   const sidebarPorts = new Set<Browser.runtime.Port>();
+  const popupPorts = new Set<Browser.runtime.Port>();
 
-  const broadcastToSidebars = (): void => {
-    if (sidebarPorts.size === 0) return;
-    const payload = getSearchState();
+  /**
+   * Pushes the current search state to every connected UI. A search can start
+   * outside the popup (the selection context menu, the page observer), so the
+   * popup has to be told instead of relying on having asked in time.
+   */
+  const broadcastState = (): void => {
+    if (sidebarPorts.size === 0 && popupPorts.size === 0) return;
+    const state = getSearchState();
+
     for (const port of sidebarPorts) {
       try {
-        port.postMessage({ type: "results-meta", ...payload });
+        port.postMessage({ type: "results-meta", ...state });
+      } catch {
+        // Port may have disconnected between iteration and send.
+      }
+    }
+
+    for (const port of popupPorts) {
+      try {
+        port.postMessage({ type: "state", ...state });
       } catch {
         // Port may have disconnected between iteration and send.
       }
     }
   };
 
-  subscribeToSearchState(broadcastToSidebars);
+  subscribeToSearchState(broadcastState);
 
   // ------------------------------------------------------------------
   // One-shot messages (background → content script)
@@ -93,6 +108,8 @@ export function registerMessaging(): void {
 
     if (isSidebar) {
       sidebarPorts.add(port);
+    } else {
+      popupPorts.add(port);
     }
 
     port.onMessage.addListener(async (msg: any) => {
@@ -170,6 +187,8 @@ export function registerMessaging(): void {
         sidebarPorts.delete(port);
         return;
       }
+
+      popupPorts.delete(port);
 
       // By default highlights persist (the popup closes on any page click);
       // the "keep highlights" setting controls whether this clears instead.

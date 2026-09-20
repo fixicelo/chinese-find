@@ -4,6 +4,7 @@ import { dirname, resolve } from "node:path";
 import { defineConfig } from "wxt";
 import {
   buildSearchMap,
+  flattenConversionTables,
   serializeSearchMap,
   type MappingTable,
 } from "./src/shared/search-map-builder";
@@ -20,16 +21,19 @@ function readRawMapping(file: ConversionFile): MappingTable {
   ) as MappingTable;
 }
 
+/** Both one-to-one tables derived from the raw variant data. */
+const conversionTables = flattenConversionTables(
+  readRawMapping("v2s.json"),
+  readRawMapping("v2t.json"),
+);
+
 /**
- * Runtime conversion only uses the first candidate for each character.
- * Flatten the raw variant tables so the shipped assets stay small.
+ * Runtime conversion only needs one candidate per character; the flattened
+ * tables keep the shipped assets small.
  */
 function generateConversionFile(file: ConversionFile): string {
-  const raw = readRawMapping(file);
-  const flat: Record<string, string> = {};
-  for (const [key, candidates] of Object.entries(raw)) {
-    if (candidates[0]) flat[key] = candidates[0];
-  }
+  const flat =
+    file === "v2s.json" ? conversionTables.simplified : conversionTables.traditional;
   const outputPath = resolve(GENERATED_DATA_DIR, file);
   mkdirSync(dirname(outputPath), { recursive: true });
   writeFileSync(outputPath, JSON.stringify(flat));
@@ -97,10 +101,14 @@ export default defineConfig({
       [manifestVersion === 2 ? "_execute_browser_action" : "_execute_action"]:
         {
           suggested_key: {
-            default: "Ctrl+Shift+F",
-            mac: "MacCtrl+Shift+F",
+            // Ctrl+Shift+F is one of the most contested combinations: Chrome
+            // silently drops a suggestion that clashes with another extension
+            // or one of its own shortcuts, and the command then has none. Alt
+            // is less crowded, and "Ctrl" is left for Chrome's own mapping to
+            // Command on macOS.
+            default: "Alt+Shift+F",
           },
-          description: "Open the extension popup",
+          description: "開啟繁簡易搜",
         },
     },
     // Content scripts fetch the conversion tables on demand.

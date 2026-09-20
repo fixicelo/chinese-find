@@ -1,0 +1,1185 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f8fafc;
+  --card: #ffffff;
+  --text: #0f172a;
+  --muted: #64748b;
+  --border: #e2e8f0;
+  --brand: #51939c;
+  /* Darker teal for text sitting on a brand-tinted surface: the fill colour
+     only reaches ~3:1 against its own tint. */
+  --brand-ink: #2b636d;
+  --brand-soft: rgba(81, 147, 156, 0.14);
+  /* Padlock in the mock address bar. */
+  --c-secure: #128a4d;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 12px 32px -12px rgba(15, 23, 42, 0.16);
+  --shadow-lift: 0 2px 4px rgba(15, 23, 42, 0.05), 0 20px 44px -16px rgba(15, 23, 42, 0.22);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --text: #e5e7eb;
+    --muted: #94a3b8;
+    --border: #334155;
+    --brand-ink: #8ed0da;
+    --brand-soft: rgba(81, 147, 156, 0.22);
+    --c-secure: #57c98a;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px -12px rgba(0, 0, 0, 0.5);
+    --shadow-lift: 0 2px 6px rgba(0, 0, 0, 0.35), 0 20px 44px -16px rgba(0, 0, 0, 0.6);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* The browser surfaces ship with defaults that belong to no design system. */
+::selection {
+  background: color-mix(in srgb, var(--brand) 30%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+html {
+  scrollbar-color: var(--border) transparent;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+.onboarding-shell {
+  max-width: 940px;
+  margin: 0 auto;
+  padding: 64px 32px 0;
+}
+
+/* Hero ------------------------------------------------------------------- */
+
+.onboarding-header {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  margin-bottom: 44px;
+}
+
+.onboarding-header img {
+  width: 116px;
+  height: 116px;
+  border-radius: 28px;
+  box-shadow: var(--shadow-lift);
+}
+
+.onboarding-header h1 {
+  margin: 0;
+  font-size: 46px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+
+.onboarding-header p {
+  margin: 10px 0 0;
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.6;
+}
+
+.hero-tags {
+  margin: 12px 0 0;
+  color: var(--brand-ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+/* Steps ------------------------------------------------------------------ */
+
+.steps {
+  min-height: 0;
+}
+
+.step,
+.step.active {
+  display: block;
+  margin-bottom: 22px;
+  padding: 28px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+.step-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+
+.step-head h2 {
+  margin: 0;
+  font-size: 25px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.step p {
+  margin: 0 0 12px;
+  font-size: 17px;
+  line-height: 1.7;
+  color: var(--muted);
+}
+
+.step-number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--brand-ink);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* `.step p` also matches these, so keep the element in the selector. */
+p.privacy {
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 16px;
+}
+
+/* Moving on to the next step: the window itself is clickable. */
+.browser-mock[data-advance] {
+  cursor: pointer;
+}
+
+.demo-try {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 8px 15px;
+  border: 1px solid color-mix(in srgb, var(--brand-ink) 45%, transparent);
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.demo-try:hover {
+  background: var(--brand-ink);
+  color: var(--bg);
+}
+
+.onboarding-footer {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 24px;
+  padding: 16px 0 14px;
+  background: linear-gradient(to top, var(--bg) 78%, transparent);
+}
+
+.onboarding-footer p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.onboarding-footer-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+}
+
+.button {
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding: 11px 22px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.button.primary {
+  background: var(--brand-ink);
+  color: #fff;
+  box-shadow: var(--shadow-card);
+}
+
+.button.primary:hover {
+  background: color-mix(in srgb, var(--brand-ink) 88%, #000);
+}
+
+.button.secondary {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  border-color: var(--brand);
+}
+
+[hidden] {
+  display: none;
+}
+
+/* ==========================================================================
+   Browser window mock
+   The three steps share one chrome template, injected by main.ts, so the
+   tab strip and toolbar are identical everywhere. Colours follow Chrome's
+   own light/dark values rather than the onboarding palette.
+   ========================================================================== */
+
+.browser-mock {
+  --c-frame: #dee1e6;
+  --c-surface: #ffffff;
+  --c-field: #f1f3f4;
+  --c-line: #c9ced6;
+  --c-text: #202124;
+  --c-muted: #5f6368;
+  --c-accent: #1a73e8;
+
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  box-shadow:
+    0 22px 44px -20px rgba(15, 23, 42, 0.4),
+    0 2px 8px rgba(15, 23, 42, 0.08);
+}
+
+@media (prefers-color-scheme: dark) {
+  .browser-mock {
+    --c-frame: #202124;
+    --c-surface: #292a2d;
+    --c-field: #3c4043;
+    --c-line: #3c4043;
+    --c-text: #e8eaed;
+    --c-muted: #9aa0a6;
+  }
+}
+
+.browser-mock [hidden] {
+  display: none;
+}
+
+.browser-tabstrip {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 6px 8px 0;
+  background: var(--c-frame);
+}
+
+.browser-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 280px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 9px 9px 0 0;
+  background: var(--c-surface);
+  color: var(--c-text);
+  font-size: 13px;
+}
+
+.tab-favicon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 3px;
+}
+
+.tab-title {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tab-close {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--c-muted);
+  opacity: 0.85;
+}
+
+.browser-newtab {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding-bottom: 4px;
+  color: var(--c-muted);
+}
+
+.browser-newtab svg {
+  width: 14px;
+  height: 14px;
+}
+
+.browser-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--c-surface);
+}
+
+.browser-nav {
+  display: flex;
+  gap: 2px;
+  color: var(--c-muted);
+}
+
+.nav-btn,
+.tool-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+
+.nav-btn svg,
+.tool-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.browser-omnibox {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--c-field);
+  color: var(--c-text);
+  font-size: 13.5px;
+}
+
+/* Green padlock, the "this connection is secure" cue. */
+.omnibox-lock {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--c-secure);
+}
+
+.address-text {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: inherit;
+  text-decoration: none;
+}
+
+a.address-text:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.browser-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--c-muted);
+}
+
+.pinned-btn img,
+.store-tool-btn img {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+}
+
+/* The pinned icon is also a link to the store; the accessible equivalent is
+   the row in the extensions menu. */
+.store-tool-btn {
+  color: inherit;
+  text-decoration: none;
+}
+
+.avatar-btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+/* Highlighted affordance: the thing the reader is being told to click. */
+.is-target {
+  background: color-mix(in srgb, var(--c-accent) 14%, transparent);
+  color: var(--c-accent);
+  box-shadow: 0 0 0 2px var(--c-accent);
+}
+
+.puzzle-btn.is-open {
+  background: var(--c-field);
+  color: var(--c-text);
+}
+
+.in-view .is-target {
+  animation: target-pulse 2.1s ease-in-out infinite;
+}
+
+@keyframes target-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px var(--c-accent),
+      0 0 0 2px rgba(26, 115, 232, 0.4);
+  }
+  55% {
+    box-shadow:
+      0 0 0 2px var(--c-accent),
+      0 0 0 9px rgba(26, 115, 232, 0);
+  }
+}
+
+.cursor {
+  position: absolute;
+  z-index: 5;
+  width: 18px;
+  height: 20px;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px rgba(15, 23, 42, 0.3));
+}
+
+.tool-btn .cursor {
+  right: -9px;
+  bottom: -11px;
+}
+
+.browser-view {
+  position: relative;
+  min-height: 250px;
+  padding: 24px;
+  background: var(--c-surface);
+}
+
+/* Demo article for the search step, and the instruction text steps 1 and 2
+   show as page content. */
+.mock-article-title {
+  margin: 0 0 10px;
+  color: var(--c-text);
+  font-family: Georgia, "Times New Roman", "Songti TC", serif;
+  font-size: 25px;
+  font-weight: 400;
+}
+
+/* Keep the page text clear of the floating UI, so every highlight stays
+   visible while the reader tries their own searches. The extensions menu is
+   narrower than the search window, so its text gets more room. */
+@media (min-width: 621px) {
+  .browser-mock[data-browser="popup"] .mock-article,
+  .browser-mock[data-browser="popup"] .mock-page-text {
+    max-width: calc(100% - 420px);
+  }
+
+  .browser-mock[data-browser="menu"] .mock-article,
+  .browser-mock[data-browser="menu"] .mock-page-text {
+    max-width: calc(100% - 330px);
+  }
+}
+
+.mock-article-rule {
+  height: 1px;
+  margin-bottom: 12px;
+  background: var(--c-line);
+}
+
+.mock-article p {
+  margin: 0 0 12px;
+  color: var(--c-text);
+  font-size: 16.5px;
+  line-height: 2;
+}
+
+/* Matches are coloured inline from the user's own settings, so no rule here
+   paints them; `::highlight()` has no padding either, so keep them tight. */
+.mock-article .hit {
+  padding: 0;
+  border-radius: 2px;
+}
+
+.hit {
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  box-decoration-break: clone;
+  transition: background-color 260ms ease;
+}
+
+.hit.is-lit {
+  background: rgba(255, 234, 0, 0.5);
+}
+
+.hit.is-lit.alt {
+  background: rgba(80, 190, 110, 0.45);
+}
+
+/* The instruction is the page's own copy, so the window and the text read as
+   one thing; only the step heading stays on the card. */
+.mock-page-text p {
+  margin: 0;
+  color: var(--c-text);
+  font-size: 16.5px;
+  line-height: 1.9;
+}
+
+.mock-page-text .demo-try {
+  margin: 12px 0 0;
+}
+
+.browser-mock[data-browser="popup"] .mock-page-text {
+  margin-bottom: 14px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.mock-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.mock-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.legend-swatch {
+  width: 15px;
+  height: 15px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: rgba(255, 234, 0, 0.5);
+}
+
+.legend-swatch.is-current {
+  background: rgba(255, 152, 0, 0.7);
+}
+
+/* Extensions menu (step 2). */
+.ext-menu {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 3;
+  width: 300px;
+  max-width: calc(100% - 20px);
+  padding: 6px 0;
+  border: 1px solid var(--c-line);
+  border-radius: 12px;
+  background: var(--c-surface);
+  box-shadow:
+    0 16px 32px -8px rgba(15, 23, 42, 0.34),
+    0 2px 6px rgba(15, 23, 42, 0.12);
+}
+
+.ext-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 12px;
+  font-size: 13px;
+}
+
+.ext-row.is-active {
+  background: color-mix(in srgb, var(--c-accent) 12%, transparent);
+}
+
+.ext-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+
+.ext-icon.tile {
+  background: var(--c-field);
+  color: var(--c-muted);
+}
+
+.ext-icon.tile svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* Stands in for the real "Pinyin Annotator" store icon. */
+.ext-icon.tile.pinyin {
+  background: linear-gradient(140deg, #6366f1, #8b5cf6);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.ext-icon.store-icon {
+  object-fit: cover;
+}
+
+/* The one row in the menu that really navigates somewhere. */
+.ext-row-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.ext-row-link:hover {
+  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+}
+
+.ext-row-link:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--c-accent) 10%, transparent);
+}
+
+.ext-name {
+  flex: 1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.ext-pin {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--c-muted);
+}
+
+.ext-pin svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ext-pin.is-target {
+  color: var(--c-accent);
+}
+
+/* Already pinned, as Chrome shows it: filled and accent coloured. */
+.ext-pin.is-pinned {
+  color: var(--c-accent);
+}
+
+.ext-pin.is-pinned svg {
+  width: 15px;
+  height: 15px;
+}
+
+.ext-pin .cursor {
+  right: -8px;
+  bottom: -10px;
+}
+
+.ext-menu-sep {
+  height: 1px;
+  margin: 6px 0;
+  background: var(--c-line);
+}
+
+.ext-row.manage {
+  color: var(--c-muted);
+  font-size: 12.5px;
+}
+
+.mock-badge {
+  position: absolute;
+  top: 50%;
+  right: 30px;
+  transform: translateY(-50%);
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--c-accent);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+/* Live popup mock (step 3) — the real popup markup and stylesheet are mounted
+   into a shadow root by demo-search.ts, so this is the shipped UI and the one
+   interactive mock on the page. */
+.popup-mock {
+  position: absolute;
+  top: 8px;
+  right: 10px;
+  z-index: 4;
+  max-width: 100%;
+  transform-origin: top right;
+  filter: drop-shadow(0 18px 30px rgba(15, 23, 42, 0.32));
+}
+
+.in-view .popup-mock {
+  animation: popup-in 300ms cubic-bezier(0.2, 0.85, 0.3, 1) 120ms both;
+}
+
+@keyframes popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ==========================================================================
+   Feature tour
+   ========================================================================== */
+
+.feature-tour {
+  margin-top: 44px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+}
+
+.section-head p {
+  margin: 6px 0 20px;
+  color: var(--muted);
+  font-size: 16px;
+}
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+}
+
+/* Two columns rather than three: the cards pair up the way the tour lists
+   them, and the search-history card mounts a full-width popup. */
+@media (min-width: 700px) {
+  .feature-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.feature-card {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.feature-card:hover {
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--border));
+  box-shadow: var(--shadow-card);
+}
+
+/* Equal-height cards: the description stays at the top and the mock settles
+   at the bottom, so the spare space reads as breathing room. */
+.feature-card > :last-child {
+  margin-top: auto;
+}
+
+.feature-card h3 {
+  margin: 0 0 6px;
+  font-size: 18px;
+}
+
+.feature-card p {
+  margin: 0 0 12px;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.mini-demo {
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--bg);
+}
+
+.mini-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  font-size: 13px;
+}
+
+.mini-search-text {
+  flex: 1;
+}
+
+.mini-count {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mini-demo p {
+  margin: 0;
+  color: var(--text);
+  font-size: 14px;
+}
+
+/* Context-menu mocks: Chrome's own menu colours, so the cards read as the
+   browser UI the feature actually lives in. */
+.ctx-mock {
+  --ctx-bg: #ffffff;
+  --ctx-line: #dadce0;
+  --ctx-text: #202124;
+  --ctx-muted: #5f6368;
+  --ctx-accent: #1a73e8;
+
+  position: relative;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 12px;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ctx-mock {
+    --ctx-bg: #292a2d;
+    --ctx-line: #3c4043;
+    --ctx-text: #e8eaed;
+    --ctx-muted: #9aa0a6;
+  }
+}
+
+.ctx-menu {
+  width: 128px;
+  padding: 4px;
+  border: 1px solid var(--ctx-line);
+  border-radius: 8px;
+  background: var(--ctx-bg);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+}
+
+.ctx-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  color: var(--ctx-text);
+  white-space: nowrap;
+}
+
+.ctx-item.is-muted {
+  color: var(--ctx-muted);
+}
+
+.ctx-item.is-active {
+  background: color-mix(in srgb, var(--ctx-accent) 14%, transparent);
+}
+
+.ctx-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--ctx-line);
+}
+
+.ctx-arrow {
+  color: var(--ctx-muted);
+}
+
+.ctx-submenu {
+  position: absolute;
+  top: -5px;
+  left: calc(100% + 2px);
+  width: 134px;
+  padding: 4px;
+  border: 1px solid var(--ctx-line);
+  border-radius: 8px;
+  background: var(--ctx-bg);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.22);
+}
+
+.ctx-page {
+  margin-bottom: 10px;
+}
+
+.ctx-selected {
+  background: #b3d4fc;
+  color: #202124;
+  border-radius: 2px;
+}
+
+.feature-note {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mini-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.mini-chips span {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.mini-colors {
+  display: flex;
+  gap: 8px;
+}
+
+.mini-shortcut {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.mini-shortcut-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.mini-shortcut-keys kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 7px;
+  background: var(--card);
+  color: inherit;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.swatch {
+  display: inline-block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+.swatch.yellow {
+  background: rgba(255, 234, 0, 0.5);
+}
+
+.swatch.green {
+  background: rgba(80, 190, 110, 0.45);
+}
+
+.swatch.blue {
+  background: rgba(90, 160, 255, 0.45);
+}
+
+/* Feedback ----------------------------------------------------------------- */
+
+.feedback {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  padding: 16px 18px;
+  border: 1px solid color-mix(in srgb, var(--brand) 35%, var(--border));
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  text-decoration: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.feedback:hover {
+  border-color: var(--brand);
+  background: color-mix(in srgb, var(--brand) 22%, transparent);
+}
+
+.feedback-icon {
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+
+.feedback-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+}
+
+.feedback-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.feedback-sub {
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.feedback-arrow {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+/* ==========================================================================
+   Narrow screens
+   ========================================================================== */
+
+@media (max-width: 620px) {
+  .onboarding-shell {
+    padding: 32px 16px 0;
+  }
+
+  .onboarding-header {
+    gap: 14px;
+    margin-bottom: 28px;
+  }
+
+  .onboarding-header img {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+  }
+
+  .onboarding-header h1 {
+    font-size: 30px;
+  }
+
+  .step {
+    padding: 18px;
+  }
+
+  .step-head h2 {
+    font-size: 20px;
+  }
+
+  /* Stack the closing bar, and let the two buttons share a single row. */
+  .onboarding-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .onboarding-footer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .browser-view {
+    padding: 12px;
+  }
+
+  .browser-omnibox,
+  .avatar-btn {
+    display: none;
+  }
+
+  .ext-menu,
+  .popup-mock {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 12px;
+    filter: none;
+  }
+
+  .ext-menu {
+    margin-top: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .in-view .is-target,
+  .in-view .popup-mock {
+    animation: none;
+  }
+
+  .hit {
+    transition: none;
+  }
+}
