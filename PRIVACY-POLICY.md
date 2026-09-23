@@ -21,7 +21,18 @@ For further information on the storage this uses, see [Chrome](https://developer
 
 ## Network Requests
 
-The extension makes none. The character conversion tables and the search map it needs are bundled inside the package and read locally, and every other resource it displays — its own icons, the guide's illustrations, and the icon of the related extension it recommends — is part of the package as well. No page you visit is ever sent anywhere, and nothing about your searches leaves your browser.
+The extension makes none while you use it. The character tables and the search
+map it needs are bundled inside the package and read locally, and every other
+resource it displays — its own icons, the guide's illustrations, and the icon of
+the related extension it recommends — is part of the package as well. No page
+you visit is ever sent anywhere, and nothing about your searches leaves your
+browser.
+
+There is one exception, and it happens once, after the extension is already
+gone: uninstalling it opens a short survey — a Google Form — asking why you
+removed it. The extension sends nothing along with it; the form asks for no
+name, no email address and no other personal detail, and nothing is recorded
+unless you choose to fill it in. Answering is optional.
 
 ## Modifications to the Privacy Policy
 

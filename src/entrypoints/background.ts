@@ -8,6 +8,34 @@ type SidePanelApi = {
   }) => Promise<void>;
 };
 
+/**
+ * Where the browser sends anyone who uninstalls the extension.
+ *
+ * A Google Form, opened once, by the browser itself, only at uninstall. Its
+ * questions live in the form, not here; this is the responder link, not the
+ * editor link. Leave it empty and nothing is opened.
+ *
+ * The privacy policy has to name this, because it is the one moment the
+ * extension causes a request to leave the machine. Nothing is sent unless the
+ * person chooses to submit the form, and the form asks for no personal data —
+ * the extension passes nothing along with the URL.
+ */
+const UNINSTALL_SURVEY_URL =
+  "https://docs.google.com/forms/d/e/1FAIpQLSdy_qndJ-V8eVTyLmFwxhQFeKAg0RxWGrm-nbIpcX3h583bBg/viewform";
+
+/**
+ * Opens the uninstall survey when the extension is removed. The browser shows
+ * it after the extension is gone, so this only sets the address.
+ */
+function configureUninstallSurvey(): void {
+  if (UNINSTALL_SURVEY_URL.length === 0) return;
+  try {
+    void browser.runtime.setUninstallURL(UNINSTALL_SURVEY_URL);
+  } catch (error) {
+    console.error("[ChineseFind] Failed to set the uninstall URL", error);
+  }
+}
+
 function configureSidePanel(): void {
   const sidePanel = (browser as unknown as { sidePanel?: SidePanelApi })
     .sidePanel;
@@ -22,6 +50,7 @@ function configureSidePanel(): void {
 
 export default defineBackground(() => {
   configureSidePanel();
+  configureUninstallSurvey();
 
   const CONVERT_PAGE_TO_TRADITIONAL_MENU_ID: MenuId =
     "convert-page-to-traditional";
