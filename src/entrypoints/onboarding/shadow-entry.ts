@@ -29,6 +29,57 @@ export interface MountEntryOptions {
   extraStyles?: string;
 }
 
+/**
+ * Turns a mounted UI into a picture of itself: nothing inside can be clicked
+ * or reached with the keyboard.
+ *
+ * The guide shows real views, and a real view is interactive — a chip that
+ * looks pressable but does nothing is worse than one that plainly is not.
+ * Call this after filling in the sample content, since anything added
+ * afterwards would otherwise stay focusable. The host carries
+ * `aria-hidden`, so a focusable descendant would also be an accessibility
+ * violation.
+ */
+export function makeDecorative(host: HTMLElement, shadow: ShadowRoot): void {
+  host.style.pointerEvents = "none";
+  const focusable =
+    "button, input, select, textarea, a[href], [tabindex], [contenteditable]";
+  for (const element of shadow.querySelectorAll<HTMLElement>(focusable)) {
+    element.tabIndex = -1;
+  }
+}
+
+/**
+ * Puts the host in the same theme state the real surface would be in.
+ *
+ * The shipped stylesheets switch their colour tokens with
+ * `html.theme-dark`, and `adaptEntryStyles` re-points that at
+ * `:host(.theme-dark)` — so without a class on the host the dark tokens never
+ * apply, while the media-query rules inside the same sheets do. The buttons
+ * ended up dark-tinted on light-theme text, which is why the guide's popup did
+ * not look like the real one.
+ *
+ * The guide's own colours follow the system, so the mocks do too, rather than
+ * reading the theme setting: a mock has to match the page it sits on.
+ */
+function applyHostTheme(host: HTMLElement): void {
+  const apply = (dark: boolean): void => {
+    host.classList.toggle("theme-dark", dark);
+    host.classList.toggle("theme-light", dark === false);
+  };
+
+  // Not every environment implements the media query — jsdom, for one, which
+  // is where the tests run.
+  if (typeof window.matchMedia !== "function") {
+    apply(false);
+    return;
+  }
+
+  const preference = window.matchMedia("(prefers-color-scheme: dark)");
+  apply(preference.matches);
+  preference.addEventListener("change", (event) => apply(event.matches));
+}
+
 export function mountEntryUi(
   host: HTMLElement,
   options: MountEntryOptions,
@@ -37,6 +88,7 @@ export function mountEntryUi(
   const source = parsed.querySelector(options.selector);
   if (!source) return null;
 
+  applyHostTheme(host);
   const shadow = host.attachShadow({ mode: "open" });
 
   const style = document.createElement("style");

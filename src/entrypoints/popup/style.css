@@ -201,8 +201,10 @@ body {
 
 .button.icon-button {
   padding: 0;
-  width: 34px;
-  height: 34px;
+  /* Two of these sit beside the field, so every pixel they take is a pixel the
+     query loses. */
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   background: none;
   border: none;
@@ -211,8 +213,8 @@ body {
 }
 
 .button.icon-button svg {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
 }
 
 .button.icon-button:hover {

@@ -58,6 +58,11 @@ const VARIANT_DATA_ERRATA: Record<string, { drop: string; traditional: string }>
     // because the Traditional side already names the right character.
     龁: { drop: "齕", traditional: "齕" },
     薯: { drop: "𫉄", traditional: "藷" },
+    // The Traditional side names a different character entirely, so converting
+    // these gave a word that was not the one on the page.
+    硷: { drop: "礆", traditional: "鹼" },
+    䴘: { drop: "鷉", traditional: "鷈" },
+    懞: { drop: "懜", traditional: "蒙" },
     // No separate Traditional form: leave the character alone.
     犮: { drop: "友", traditional: "犮" },
     砣: { drop: "堶", traditional: "砣" },

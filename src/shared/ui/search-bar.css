@@ -16,7 +16,7 @@
 .search-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .input-wrapper {
@@ -38,8 +38,14 @@
   background: var(--bg-input);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   color: var(--fg-default);
-  font: inherit;
+  /* Not `font: inherit`: that took the host page's family and line-height
+     with it, so the same component measured 37px in the popup, 42px inside the
+     guide and laid text out differently in the side panel. It reads the
+     surface's token when there is one and falls back to the stack the surfaces
+     share. */
+  font-family: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   font-size: 14px;
+  line-height: 1.2;
   transition:
     border-color 0.15s ease,
     box-shadow 0.15s ease;
@@ -61,7 +67,8 @@
   right: 6px;
   display: flex;
   align-items: center;
-  gap: 4px;
+  /* Tight: the buttons read as one cluster rather than as separate chips. */
+  gap: 2px;
 }
 
 .input-action-btn {
@@ -73,20 +80,38 @@
   padding: 0;
   border: none;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--fg-default) 8%, transparent);
+  /* No fill at rest: a row of pale blocks competes with the field it sits in.
+     The glyphs are the control; the background appears when it is used. */
+  background: transparent;
   color: var(--fg-muted);
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
   cursor: pointer;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
+  transition: all 0.2s ease;
 }
 
 .input-action-btn:hover {
-  background: color-mix(in srgb, var(--fg-default) 14%, transparent);
+  background: rgba(0, 0, 0, 0.08);
   color: var(--fg-default);
+}
+
+/* Dark. The popup switches a class from the theme setting; the side panel
+   follows the system. `:not(.theme-light)` keeps an explicit light choice
+   from being overridden by a dark system. */
+html.theme-dark .input-action-btn {
+  color: var(--fg-muted);
+}
+
+html.theme-dark .input-action-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  color: var(--fg-default);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not(.theme-light) .input-action-btn:hover {
+    background: rgba(255, 255, 255, 0.14);
+  }
 }
 
 .input-action-btn:focus-visible {
@@ -96,13 +121,13 @@
 
 .input-nav {
   display: flex;
-  gap: 2px;
+  gap: 1px;
 }
 
 .input-divider {
   width: 1px;
   height: 16px;
-  margin: 0 4px;
+  margin: 0 2px;
   background: var(--border);
 }
 

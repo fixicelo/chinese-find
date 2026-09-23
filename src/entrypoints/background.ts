@@ -1,5 +1,6 @@
 import { triggerPageConversion } from "~/shared/utils";
 import { Menu, type MenuId, Target } from "~/types/messaging";
+import { shouldOpenGuide } from "~/shared/version";
 
 type SidePanelApi = {
   setPanelBehavior?: (options: {
@@ -69,7 +70,7 @@ export default defineBackground(() => {
       contexts: ["selection"],
     });
 
-    if (details.reason === "install") {
+    if (shouldOpenGuide(details, browser.runtime.getManifest().version)) {
       const onboardingUrl = browser.runtime.getURL(
         "/onboarding.html" as Parameters<typeof browser.runtime.getURL>[0],
       );

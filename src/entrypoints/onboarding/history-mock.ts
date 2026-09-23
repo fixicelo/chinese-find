@@ -9,7 +9,11 @@
 import searchBarCss from "../../shared/ui/search-bar.css?inline";
 import popupCss from "../popup/style.css?inline";
 import popupHtml from "../popup/index.html?raw";
-import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
+import {
+  makeDecorative,
+  mountEntryUi,
+  type MountEntryOptions,
+} from "./shadow-entry";
 
 /**
  * Recent queries, newest first, as the popup would keep them. Every one of
@@ -29,11 +33,9 @@ const HOST_STYLES = `
 .popup-shell {
   padding: 0;
 }
-#popup-query { padding-right: 132px; }
 @media (max-width: 480px) {
   .search-bar,
-  .input-wrapper,
-  #popup-query { min-width: 0; }
+  .input-wrapper { min-width: 0; }
 }
 /* The two mock cards sit side by side, so they have to show the same
    controls: the clear button and the counter only exist once a query is
@@ -80,12 +82,12 @@ export function mountHistoryMock(host: HTMLElement): void {
   shadow.getElementById("popup-sidebar")?.remove();
   shadow.querySelector(".actions-grid")?.remove();
 
-  const query = shadow.getElementById("popup-query") as HTMLInputElement | null;
-  if (query) query.tabIndex = -1;
-
   const recent = shadow.getElementById("popup-recent");
   recent?.removeAttribute("hidden");
 
   const list = shadow.getElementById("popup-recent-list");
   list?.append(...SAMPLE_QUERIES.map(buildChip));
+
+  // Same treatment as the side panel card: a picture, not a control.
+  makeDecorative(host, shadow);
 }

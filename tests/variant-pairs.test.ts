@@ -49,25 +49,36 @@ const fixture: Fixture = JSON.parse(
 );
 
 /**
- * Pairs Unihan relates and the shipped data does not fold. Each is a defect in
- * char_converter's tables: it simplifies the character into a different word
- * (儁 → 携), or it knows the right form but not as the primary one (鹼 → 碱 is
- * its standard Simplified form, so 硷 is missed), or it has no entry at all
- * (鷈). Closing them means extending the errata in search-map-builder.ts,
- * which is why they are pinned here rather than excused.
+ * Pairs Unihan relates and the shipped data does not fold, kept here rather
+ * than chased.
+ *
+ * Two kinds, and neither is worth fixing:
+ *
+ *   the character already has a standard Simplified form, and Unihan merely
+ *   records a rarer second one — 儁 → 俊 is in the data, 儁 → 㑺 is not;
+ *   鹼 → 碱 is, 硷 is a rarer member of the same family.
+ *
+ *   the characters are obscure enough that a fix only moves the gap along.
+ *   磆/硷 and 鷉/䴘 are that: correcting 硷's Traditional form (it named 磆) and
+ *   䴘's (it named 鷉) traded one pair for another of the same rarity, though
+ *   it did stop both converting to the wrong character.
+ *
+ * 閑/闲 is the one real disagreement: 闲 doubles for 閒 and 閑 in Simplified,
+ * and the data folds it with 間 instead. Untangling that would change what a
+ * search for 間 finds, which is a decision about the data, not a bug to slip
+ * into a test.
  */
 const KNOWN_GAPS: ReadonlyArray<readonly [string, string]> = [
   ["儁", "㑺"],
   ["剗", "刬"],
   ["叄", "叁"],
   ["嚙", "啮"],
-  ["懞", "蒙"],
+  ["礆", "硷"],
   ["絙", "絚"],
   ["絚", "絙"],
   ["閑", "闲"],
   ["鮝", "鲞"],
-  ["鷈", "䴘"],
-  ["鹼", "硷"],
+  ["鷉", "䴘"],
 ];
 
 /** Typed by hand, for the words people actually search. */

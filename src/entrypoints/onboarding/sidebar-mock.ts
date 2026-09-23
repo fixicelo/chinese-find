@@ -12,7 +12,11 @@ import sidebarCss from "../sidepanel/style.css?inline";
 import sidebarHtml from "../sidepanel/index.html?raw";
 import { createResultItem } from "../sidepanel/result-item";
 import searchBarCss from "../../shared/ui/search-bar.css?inline";
-import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
+import {
+  makeDecorative,
+  mountEntryUi,
+  type MountEntryOptions,
+} from "./shadow-entry";
 
 const SAMPLE_QUERY = "線";
 
@@ -50,7 +54,6 @@ const HOST_STYLES = `
   /* The card's own inset panel is the surface; the panel brings no frame of
      its own, exactly like the popup mock beside it. */
   background: transparent;
-  pointer-events: none;
 }
 .sidebar-shell {
   height: auto;
@@ -75,10 +78,7 @@ export function mountSidebarMock(host: HTMLElement): void {
   if (!shadow) return;
 
   const query = shadow.getElementById("sidebar-query") as HTMLInputElement | null;
-  if (query) {
-    query.value = SAMPLE_QUERY;
-    query.tabIndex = -1;
-  }
+  if (query) query.value = SAMPLE_QUERY;
 
   shadow.getElementById("sidebar-clear")?.removeAttribute("hidden");
 
@@ -93,4 +93,6 @@ export function mountSidebarMock(host: HTMLElement): void {
       ),
     );
   }
+
+  makeDecorative(host, shadow);
 }

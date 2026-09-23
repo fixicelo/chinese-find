@@ -66,7 +66,7 @@ if (app) {
             <div class="card-head">
               <h2 class="card-title">高亮顏色</h2>
               <p class="card-intro">
-                不透明度 100% 會用實色底加上對比字色，跟瀏覽器原生的尋找結果一樣；調低就會透出頁面原本的顏色。
+                不透明度 100% 是實色底加對比字色，跟瀏覽器原生尋找一樣；調低就會透出頁面底色。
               </p>
             </div>
             <div class="preview-pane" id="preview-pane">
@@ -81,7 +81,6 @@ if (app) {
           <section class="options-card card-wide">
             <div class="card-head">
               <h2 class="card-title">搜尋</h2>
-              <p class="card-intro">搜尋時要比對什麼、以及找到之後怎麼操作。</p>
             </div>
             <div class="toggle-columns">
               <div class="toggle-group">
@@ -91,14 +90,14 @@ if (app) {
                     <label for="match-variants">智慧繁簡／異體匹配</label>
                     <label class="switch"><input type="checkbox" id="match-variants" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">自動匹配繁體、簡體與異體字（例：搜「飞机」可找到「飛機」）。關閉後僅精確匹配輸入的字。</p>
+                  <p class="field-desc">自動匹配繁體、簡體與異體字（例：搜「飞机」可找到「飛機」）。關閉後只比對輸入的字。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">
                     <label for="multi-term">空格分隔多詞</label>
                     <label class="switch"><input type="checkbox" id="multi-term" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">以空格分隔最多 5 個詞，各自以不同顏色高亮。要搜含空格的整句，可用引號包住（「…」、"…" 或 “…”），或關閉此選項。</p>
+                  <p class="field-desc">最多 5 個詞，各自一種顏色。要搜含空格的整句，用引號包住（「…」或 “…”），或關閉此選項。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">
@@ -115,7 +114,7 @@ if (app) {
                     <label for="keep-highlights">關閉視窗後保留高亮</label>
                     <label class="switch"><input type="checkbox" id="keep-highlights" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">搜尋視窗關閉後，高亮仍留在頁面上：F3 或 Ctrl+G 跳下一個、Esc 清除。關閉此選項則視窗一關即清除。</p>
+                  <p class="field-desc">視窗關閉後高亮仍留在頁面上：F3 或 Ctrl+G 跳下一個、Esc 清除。關閉則一關即清除。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">
@@ -129,7 +128,7 @@ if (app) {
                     <label for="locate-pulse">跳轉定位動畫</label>
                     <label class="switch"><input type="checkbox" id="locate-pulse" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">按上一個／下一個時，以縮圈動畫指向目前結果，方便在密集頁面中定位。</p>
+                  <p class="field-desc">跳上一個／下一個時，用縮圈動畫指出目前結果。</p>
                 </div>
               </div>
             </div>
@@ -138,21 +137,20 @@ if (app) {
           <section class="options-card">
             <div class="card-head">
               <h2 class="card-title">介面</h2>
-              <p class="card-intro">頁面上的提示與紀錄。</p>
             </div>
             <div class="field-group">
               <div class="toggle-control">
                 <label for="show-hud">顯示頁內狀態 HUD</label>
                 <label class="switch"><input type="checkbox" id="show-hud" /><span class="slider"></span></label>
               </div>
-              <p class="field-desc">搜尋時在頁面右下角顯示關鍵字與目前結果數，可直接上/下一個或關閉。預設關閉。</p>
+              <p class="field-desc">在頁面右下角顯示關鍵字與結果數，可直接跳上／下一個或關閉。預設關閉。</p>
             </div>
             <div class="field-group">
               <div class="toggle-control">
                 <label for="save-history">儲存最近搜尋</label>
                 <label class="switch"><input type="checkbox" id="save-history" /><span class="slider"></span></label>
               </div>
-              <p class="field-desc">關閉後不會再記錄新的搜尋，但不會自動刪除已存在的紀錄。</p>
+              <p class="field-desc">關閉後不再記錄新的搜尋，已有的紀錄不會自動刪除。</p>
             </div>
             <div class="field-group">
               <div class="toggle-control">
@@ -349,7 +347,7 @@ const flushSettings = debounce(() => {
     .then(() => showSaveStatus("已儲存"))
     .catch((err) => {
       console.error("[ChineseFind] Failed to save settings", err);
-      showSaveStatus("儲存失敗!", true);
+      showSaveStatus("儲存失敗！", true);
     });
 }, 300);
 
@@ -434,7 +432,7 @@ function setupListeners() {
   });
 
   dom.resetAll?.addEventListener("click", async () => {
-    if (!confirm("您確定要將所有設定重設為預設值嗎？")) return;
+    if (!confirm("要將所有設定回復預設值嗎？")) return;
 
     // Drop pending edits so an older debounced partial cannot overwrite the
     // reset shortly after it is applied.
@@ -444,10 +442,10 @@ function setupListeners() {
     try {
       const settings = await updateSettings(DEFAULT_SETTINGS);
       hydrateUI(settings);
-      showSaveStatus("已重設");
+      showSaveStatus("已還原");
     } catch (err) {
       console.error("[ChineseFind] Failed to reset settings", err);
-      showSaveStatus("重設失敗!", true);
+      showSaveStatus("還原失敗！", true);
     }
   });
   dom.openShortcuts?.addEventListener("click", async () => {
@@ -470,7 +468,7 @@ function setupListeners() {
       // Older Firefox: neither API nor privileged URL is available.
       if (dom.shortcutStatus) {
         dom.shortcutStatus.textContent =
-          "此瀏覽器不讓擴充功能開啟快速鍵頁面，請從 附加元件管理員（about:addons）→ 齒輪選單 →「管理擴充套件快速鍵」設定。";
+          "此瀏覽器不讓擴充功能開啟快捷鍵頁面。請從 附加元件管理員（about:addons）→ 齒輪選單 →「管理擴充套件快捷鍵」設定。";
         dom.shortcutStatus.classList.add("is-warning");
       }
     }
@@ -518,8 +516,8 @@ async function refreshShortcutStatus(): Promise<void> {
 
     if (status) {
       status.textContent = shortcut
-        ? "在瀏覽器的擴充功能快速鍵頁面可以改成其他組合。"
-        : "目前沒有快速鍵：建議的組合可能與其他擴充功能衝突，請按「變更」手動指定。";
+        ? "可以到瀏覽器的擴充功能快捷鍵頁面改成其他組合。"
+        : "目前沒有快捷鍵：建議的組合可能與其他擴充功能衝突，請按「變更」指定。";
       status.classList.toggle("is-warning", shortcut.length === 0);
     }
   } catch (error) {

@@ -13,7 +13,9 @@
   --fg-muted: var(--muted);
   --brand-color: var(--brand);
   --bg-input: var(--surface);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans:
+    "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-family: var(--font-sans);
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -47,19 +49,6 @@ body {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-.icon-button {
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--text);
-  cursor: pointer;
-}
-.icon-button:hover {
-  border-color: var(--brand);
-  color: var(--brand);
 }
 .counter {
   min-width: 48px;
@@ -157,14 +146,6 @@ body {
 
 /* The search bar is shared with the popup: src/shared/ui/search-bar.css. */
 
-.button.icon-button {
-  width: 30px;
-  height: 30px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
 .recent-item {
   display: inline-flex;
   align-items: center;
@@ -219,14 +200,9 @@ body {
   justify-content: center;
 }
 
-.button.icon-button svg {
-  width: 18px;
-  height: 18px;
-}
-
-#sidebar-options.button.icon-button {
-  width: 34px;
-  height: 34px;
+.button.icon-button {
+  width: 28px;
+  height: 28px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -238,8 +214,10 @@ body {
   color: var(--muted);
 }
 
-#sidebar-options.button.icon-button svg {
-  width: 18px;
-  height: 18px;
+.button.icon-button svg {
+  width: 16px;
+  height: 16px;
   display: block;
 }
+
+
