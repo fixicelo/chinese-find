@@ -21,8 +21,9 @@ function detectStore(): StoreKey {
 /**
  * Points the "拼音標註工具" row at the matching store, swaps in the real icon,
  * and puts the same icon in the toolbar, since it is pinned by default. The
- * icon comes from the store CDN; the letter tile stays in the row if that
- * request fails, and the toolbar simply shows nothing.
+ * icon ships with the extension (public/third-party/), so opening the guide
+ * makes no network request at all; the letter tile stays in the row if the
+ * image fails to decode, and the toolbar simply shows nothing.
  */
 function wireStoreLink(): void {
   const link = document.querySelector<HTMLAnchorElement>("[data-store-link]");
