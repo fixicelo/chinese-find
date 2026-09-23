@@ -1,4 +1,9 @@
 import "./style.css";
+import {
+  colorSettingInk,
+  colorSettingToRgba,
+  DEFAULT_SETTINGS,
+} from "../../shared/settings-logic";
 import { openOptionsWindow, shortcutKeyParts } from "../../shared/utils";
 import { mountPopupDemo } from "./demo-search";
 import { mountHistoryMock } from "./history-mock";
@@ -121,6 +126,31 @@ function decorateBrowserMock(mock: HTMLElement): void {
 // ============================================================================
 // Wiring
 // ============================================================================
+
+/**
+ * Publishes the shipped default palette to the stylesheet, so the guide's
+ * illustrations cannot drift from the colours the extension actually paints —
+ * they did once already, and the swatches went on showing the old ones. The
+ * ink travels with each colour for the same reason: an opaque highlight needs
+ * its own text colour, or dark mode turns it into a solid block.
+ */
+function publishDemoPalette(): void {
+  const root = document.documentElement.style;
+  DEFAULT_SETTINGS.matchHighlights.forEach((color, index) => {
+    root.setProperty(`--demo-match-${index}`, colorSettingToRgba(color));
+    root.setProperty(`--demo-ink-${index}`, colorSettingInk(color) ?? "inherit");
+  });
+  root.setProperty(
+    "--demo-current",
+    colorSettingToRgba(DEFAULT_SETTINGS.currentHighlight),
+  );
+  root.setProperty(
+    "--demo-current-ink",
+    colorSettingInk(DEFAULT_SETTINGS.currentHighlight) ?? "inherit",
+  );
+}
+
+publishDemoPalette();
 
 const mocks = Array.from(document.querySelectorAll<HTMLElement>(".browser-mock"));
 mocks.forEach(decorateBrowserMock);

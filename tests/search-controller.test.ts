@@ -40,6 +40,14 @@ vi.mock("../src/entrypoints/content/highlighting", () => ({
 }));
 
 vi.mock("../src/shared/settings-logic", () => ({
+  // Mirrors the real helper: opaque colours get a contrasting ink.
+  colorSettingInk: (color: { alpha: number }) =>
+    color.alpha >= 1 ? "#000" : null,
+  colorSettingToRgba: () => "rgba(255, 234, 0, 0.5)",
+  DEFAULT_SETTINGS: {
+    matchHighlights: [{ hex: "#ffff00", alpha: 1 }],
+    currentHighlight: { hex: "#ff9632", alpha: 1 },
+  },
   getSettings: async () => ({
     theme: "system",
     matchHighlights: Array.from({ length: 5 }, () => ({
@@ -55,7 +63,6 @@ vi.mock("../src/shared/settings-logic", () => ({
     showHud: true,
     locatePulse: false,
   }),
-  colorSettingToRgba: () => "rgba(255, 234, 0, 0.5)",
   subscribeToSettings: () => () => {},
 }));
 

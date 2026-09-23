@@ -6,12 +6,17 @@
  * history so the card shows the real chips.
  */
 
+import searchBarCss from "../../shared/ui/search-bar.css?inline";
 import popupCss from "../popup/style.css?inline";
 import popupHtml from "../popup/index.html?raw";
 import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
 
-/** Recent queries, newest first, as the popup would keep them. */
-const SAMPLE_QUERIES = ["兔子 草原", "繁體", "搜尋", "異體字", "飛機"];
+/**
+ * Recent queries, newest first, as the popup would keep them. Every one of
+ * them contains a character whose other written forms the search also finds,
+ * which is the point the card is making.
+ */
+const SAMPLE_QUERIES = ["圖書館", "頭髮", "裏面", "異體字", "飛機"];
 
 const HOST_STYLES = `
 :host {
@@ -24,18 +29,22 @@ const HOST_STYLES = `
 .popup-shell {
   padding: 0;
 }
-/* Only the search field and the history list matter for this card. */
 #popup-query { padding-right: 132px; }
 @media (max-width: 480px) {
   .search-bar,
   .input-wrapper,
   #popup-query { min-width: 0; }
 }
+/* The two mock cards sit side by side, so they have to show the same
+   controls: the clear button and the counter only exist once a query is
+   typed, and this card's field is empty by design. */
+#popup-clear,
+#popup-counter { display: none; }
 `;
 
 const HISTORY_MOUNT: MountEntryOptions = {
   html: popupHtml,
-  css: popupCss,
+  css: searchBarCss + popupCss,
   selector: "#app",
   extraStyles: HOST_STYLES,
 };

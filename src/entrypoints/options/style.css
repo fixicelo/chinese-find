@@ -327,12 +327,14 @@ input[type="range"] {
 }
 
 .preview-pane {
-  --preview-term-0: rgba(255, 234, 0, 0.5);
-  --preview-term-1: rgba(80, 190, 110, 0.45);
-  --preview-term-2: rgba(90, 160, 255, 0.45);
-  --preview-term-3: rgba(255, 120, 190, 0.45);
-  --preview-term-4: rgba(180, 130, 255, 0.45);
-  --preview-current-bg: rgba(255, 152, 0, 0.7);
+  /* Fallbacks for the first paint; updatePreview() replaces them with the
+     stored colours, so these only have to match the shipped defaults. */
+  --preview-term-0: #ffff00;
+  --preview-term-1: #50be6e;
+  --preview-term-2: #5aa0ff;
+  --preview-term-3: #ff78be;
+  --preview-term-4: #b482ff;
+  --preview-current-bg: #ff9632;
   background: var(--bg);
   padding: 1.25rem 1.5rem;
   border-radius: 0.5rem;

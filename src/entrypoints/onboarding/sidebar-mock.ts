@@ -2,80 +2,73 @@
  * @fileoverview Static side panel mock for the first-run guide's feature tour.
  *
  * Like step 3's popup, this mounts the shipped side panel markup and
- * stylesheet instead of imitating them, then fills in one sample search so the
- * card shows what the panel really looks like.
+ * stylesheet instead of imitating them, and builds its rows with the panel's
+ * own row builder, so the card cannot show something the panel would not.
  */
 
+import { colorSettingInk, colorSettingToRgba, DEFAULT_SETTINGS } from "../../shared/settings-logic";
+import type { SearchResultItem } from "../../types/messaging";
 import sidebarCss from "../sidepanel/style.css?inline";
 import sidebarHtml from "../sidepanel/index.html?raw";
+import { createResultItem } from "../sidepanel/result-item";
+import searchBarCss from "../../shared/ui/search-bar.css?inline";
 import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
 
-/** Matches the default first-term highlight colour. */
-const TERM_COLOR = "rgba(255, 234, 0, 0.5)";
+const SAMPLE_QUERY = "線";
 
-/** Snippet with the matched text wrapped in <mark>, as the panel renders it. */
-const SAMPLE_RESULTS: Array<{ snippet: string; match: string }> = [
-  { snippet: "兔子在草原上跑得很快。", match: "兔子" },
-  { snippet: "小白兔與兔子的差別。", match: "兔子" },
-  { snippet: "兔子洞的入口就在樹下。", match: "兔子" },
-  { snippet: "他養了三隻兔子。", match: "兔子" },
-  { snippet: "兔子不吃窩邊草。", match: "兔子" },
+/** The palette the extension ships with, so the rows look like real ones. */
+const TERM = DEFAULT_SETTINGS.matchHighlights[0] ?? { hex: "#ffff00", alpha: 1 };
+const TERM_COLOR = colorSettingToRgba(TERM);
+const TERM_INK = colorSettingInk(TERM);
+
+/**
+ * One search, shown as the three written forms of the same word: the query is
+ * 線, and the list also holds 綫 and 线.
+ */
+const SAMPLE_SNIPPETS: Array<{ snippet: string; text: string }> = [
+  { snippet: "沿著海岸線往北走，就會看到那座燈塔。", text: "線" },
+  { snippet: "這條綫畫得特別直。", text: "綫" },
+  { snippet: "同一個字有「線」、「綫」與「线」三種寫法。", text: "线" },
 ];
+
+const SAMPLE_RESULTS: SearchResultItem[] = SAMPLE_SNIPPETS.map(
+  ({ snippet, text }, index) => ({
+    index,
+    snippet,
+    text,
+    term: 0,
+    color: TERM_COLOR,
+    ink: TERM_INK,
+  }),
+);
 
 const HOST_STYLES = `
 :host {
   display: block;
-  height: 206px;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg);
+  width: 100%;
   color: var(--text);
+  /* The card's own inset panel is the surface; the panel brings no frame of
+     its own, exactly like the popup mock beside it. */
+  background: transparent;
+  pointer-events: none;
 }
 .sidebar-shell {
-  height: 100%;
+  height: auto;
+  min-height: 0;
 }
-/* Decorative: the card only has to look like the panel. */
-:host { pointer-events: none; }
+/* Matching the popup mock beside it: the clear button and the counter are
+   state-dependent, so neither card shows them. The count is stated below
+   the field instead. */
+#sidebar-clear,
+#sidebar-counter { display: none; }
 `;
 
 const SIDEBAR_MOUNT: MountEntryOptions = {
   html: sidebarHtml,
-  css: sidebarCss,
+  css: searchBarCss + sidebarCss,
   selector: ".sidebar-shell",
   extraStyles: HOST_STYLES,
 };
-
-function buildResultItem(
-  snippet: string,
-  match: string,
-  isCurrent: boolean,
-): HTMLLIElement {
-  const item = document.createElement("li");
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = isCurrent ? "result-item current" : "result-item";
-  button.tabIndex = -1;
-
-  const dot = document.createElement("span");
-  dot.className = "result-term";
-  dot.style.backgroundColor = TERM_COLOR;
-
-  const text = document.createElement("span");
-  const at = snippet.indexOf(match);
-  if (at === -1) {
-    text.textContent = snippet;
-  } else {
-    const mark = document.createElement("mark");
-    mark.textContent = match;
-    mark.style.backgroundColor = TERM_COLOR;
-    text.append(snippet.slice(0, at), mark, snippet.slice(at + match.length));
-  }
-
-  button.append(dot, text);
-  item.append(button);
-  return item;
-}
 
 export function mountSidebarMock(host: HTMLElement): void {
   const shadow = mountEntryUi(host, SIDEBAR_MOUNT);
@@ -83,17 +76,11 @@ export function mountSidebarMock(host: HTMLElement): void {
 
   const query = shadow.getElementById("sidebar-query") as HTMLInputElement | null;
   if (query) {
-    query.value = "兔子";
+    query.value = SAMPLE_QUERY;
     query.tabIndex = -1;
   }
 
   shadow.getElementById("sidebar-clear")?.removeAttribute("hidden");
-
-  const counter = shadow.getElementById("sidebar-counter");
-  if (counter) {
-    counter.textContent = `1/${SAMPLE_RESULTS.length}`;
-    counter.removeAttribute("hidden");
-  }
 
   const status = shadow.getElementById("sidebar-status");
   if (status) status.textContent = `共 ${SAMPLE_RESULTS.length} 個結果`;
@@ -101,8 +88,8 @@ export function mountSidebarMock(host: HTMLElement): void {
   const list = shadow.getElementById("sidebar-list");
   if (list) {
     list.append(
-      ...SAMPLE_RESULTS.map((item, index) =>
-        buildResultItem(item.snippet, item.match, index === 0),
+      ...SAMPLE_RESULTS.map((item) =>
+        createResultItem({ item, isCurrent: item.index === 0 }),
       ),
     );
   }

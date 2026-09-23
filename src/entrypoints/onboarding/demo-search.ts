@@ -19,10 +19,12 @@ import { createSearchInputController } from "../../shared/search-input";
 import {
   colorSettingInk,
   colorSettingToRgba,
+  DEFAULT_SETTINGS,
   getSettings,
   subscribeToSettings,
   type UserSettings,
 } from "../../shared/settings-logic";
+import searchBarCss from "../../shared/ui/search-bar.css?inline";
 import popupCss from "../popup/style.css?inline";
 import popupHtml from "../popup/index.html?raw";
 import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
@@ -110,7 +112,7 @@ function foldText(
 
 const POPUP_MOUNT: MountEntryOptions = {
   html: popupHtml,
-  css: popupCss,
+  css: searchBarCss + popupCss,
   selector: "#app",
   extraStyles: HOST_STYLES,
 };
@@ -163,14 +165,18 @@ export function mountPopupDemo(
     return settingsRequest;
   };
 
+  const defaultColor = (term: number): string => {
+    const palette = DEFAULT_SETTINGS.matchHighlights;
+    const color = palette[term % Math.max(palette.length, 1)];
+    return color === undefined ? "#ffff00" : colorSettingToRgba(color);
+  };
+
   const colorOf = (hit: Hit): string => {
-    if (settings === null) return "rgba(255, 234, 0, 0.5)";
+    if (settings === null) return defaultColor(hit.term);
     const palette = settings.matchHighlights;
     if (hit.index === current) return colorSettingToRgba(settings.currentHighlight);
     const color = palette[hit.term % Math.max(palette.length, 1)];
-    return color === undefined
-      ? "rgba(255, 234, 0, 0.5)"
-      : colorSettingToRgba(color);
+    return color === undefined ? defaultColor(hit.term) : colorSettingToRgba(color);
   };
 
   const paint = (): void => {

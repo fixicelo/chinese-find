@@ -556,12 +556,16 @@ a.address-text:hover {
   transition: background-color 260ms ease;
 }
 
+/* Colours come from the shipped defaults (publishDemoPalette); the literals
+   are only a fallback for a page whose script never ran. */
 .hit.is-lit {
-  background: rgba(255, 234, 0, 0.5);
+  background: var(--demo-match-0, #ffff00);
+  color: var(--demo-ink-0, #000);
 }
 
 .hit.is-lit.alt {
-  background: rgba(80, 190, 110, 0.45);
+  background: var(--demo-match-1, #50be6e);
+  color: var(--demo-ink-1, #000);
 }
 
 /* The instruction is the page's own copy, so the window and the text read as
@@ -603,11 +607,11 @@ a.address-text:hover {
   height: 15px;
   border: 1px solid var(--border);
   border-radius: 4px;
-  background: rgba(255, 234, 0, 0.5);
+  background: var(--demo-match-0, #ffff00);
 }
 
 .legend-swatch.is-current {
-  background: rgba(255, 152, 0, 0.7);
+  background: var(--demo-current, #ff9632);
 }
 
 /* Extensions menu (step 2). */
@@ -888,6 +892,11 @@ a.address-text:hover {
   font-size: 14px;
 }
 
+/* The same sentence twice, once per script. */
+.mini-demo p + p {
+  margin-top: 5px;
+}
+
 /* Context-menu mocks: Chrome's own menu colours, so the cards read as the
    browser UI the feature actually lives in. */
 .ctx-mock {
@@ -912,7 +921,7 @@ a.address-text:hover {
 }
 
 .ctx-menu {
-  width: 128px;
+  width: 152px;
   padding: 4px;
   border: 1px solid var(--ctx-line);
   border-radius: 8px;
@@ -936,8 +945,18 @@ a.address-text:hover {
   color: var(--ctx-muted);
 }
 
-.ctx-item.is-active {
-  background: color-mix(in srgb, var(--ctx-accent) 14%, transparent);
+/* Chrome fills the row the pointer is on with the accent colour and flips its
+   text to white; a tint was too faint to read as a hover, and a submenu's
+   parent keeps the fill while the pointer is inside the submenu. */
+.ctx-item.is-active,
+.ctx-item.is-parent.is-active {
+  background: var(--ctx-accent);
+  color: #ffffff;
+}
+
+.ctx-item.is-active .ctx-arrow,
+.ctx-item.is-parent.is-active .ctx-arrow {
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .ctx-sep {
@@ -948,6 +967,21 @@ a.address-text:hover {
 
 .ctx-arrow {
   color: var(--ctx-muted);
+}
+
+/* Chrome lists each extension with its own icon. */
+.ctx-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ctx-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  flex-shrink: 0;
 }
 
 .ctx-submenu {
@@ -1043,15 +1077,15 @@ a.address-text:hover {
 }
 
 .swatch.yellow {
-  background: rgba(255, 234, 0, 0.5);
+  background: var(--demo-match-0, #ffff00);
 }
 
 .swatch.green {
-  background: rgba(80, 190, 110, 0.45);
+  background: var(--demo-match-1, #50be6e);
 }
 
 .swatch.blue {
-  background: rgba(90, 160, 255, 0.45);
+  background: var(--demo-match-2, #5aa0ff);
 }
 
 /* Feedback ----------------------------------------------------------------- */

@@ -1,0 +1,115 @@
+/**
+ * The search bar: the field, its clear and counter, the previous/next pair,
+ * and the two script-conversion buttons.
+ *
+ * The popup and the side panel render the same control, so they share this
+ * one stylesheet. They used to carry a copy each, and the copies drifted —
+ * 24px buttons in one and 22px in the other, hover tints a shade apart, and
+ * the two panels ended up looking like different builds of the same thing.
+ *
+ * Each surface supplies the same token names (`--fg-default`, `--fg-muted`,
+ * `--brand-color`, `--border`, `--bg-input`), so nothing here needs a
+ * per-surface variant. Hover tints are mixed from the text colour rather than
+ * hard-coded, which makes them follow whichever theme is in force.
+ */
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.input-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
+/* The field itself. Each surface adds its own `padding-right` if its action
+   cluster needs different clearance. */
+.search-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 176px 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-input);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 14px;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.search-input:focus {
+  outline: none;
+  border-color: var(--brand-color);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-color) 20%, transparent);
+}
+
+.search-input::placeholder {
+  color: var(--fg-muted);
+  opacity: 0.7;
+}
+
+.input-actions {
+  position: absolute;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.input-action-btn {
+  width: 24px;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fg-default) 8%, transparent);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.input-action-btn:hover {
+  background: color-mix(in srgb, var(--fg-default) 14%, transparent);
+  color: var(--fg-default);
+}
+
+.input-action-btn:focus-visible {
+  outline: 2px solid var(--brand-color);
+  outline-offset: 1px;
+}
+
+.input-nav {
+  display: flex;
+  gap: 2px;
+}
+
+.input-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border);
+}
+
+.input-counter {
+  margin-right: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -7,11 +7,17 @@
  */
 
 import {
+  colorSettingInk,
   colorSettingToRgba,
+  DEFAULT_SETTINGS,
   getSettings,
   subscribeToSettings,
   type UserSettings,
 } from "../../shared/settings-logic";
+import type {
+  SearchResultItem,
+  SearchResultsPayload,
+} from "../../types/messaging";
 import { debounce } from "../../shared/utils";
 import {
   performSearch,
@@ -39,21 +45,7 @@ let searchGeneration = 0;
 /** Maximum snippets sent to preview UIs such as the side panel. */
 const MAX_PREVIEW_BATCH = 200;
 
-export type SearchResultItem = {
-  index: number;
-  snippet: string;
-  text: string;
-  term: number;
-  color: string;
-};
 
-export type SearchResultsPayload = {
-  keyword: string;
-  count: number;
-  index: number;
-  items: SearchResultItem[];
-  truncated: boolean;
-};
 
 const searchStateListeners = new Set<() => void>();
 
@@ -67,6 +59,9 @@ const behavior = {
   showHud: true,
   locatePulse: false,
   matchHighlightColors: [] as string[],
+  matchHighlightInks: [] as (string | null)[],
+  currentHighlightColor: "",
+  currentHighlightInk: null as string | null,
 };
 
 function searchOptions(): SearchOptions {
@@ -96,6 +91,9 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
   behavior.matchHighlightColors = settings.matchHighlights.map(
     colorSettingToRgba,
   );
+  behavior.matchHighlightInks = settings.matchHighlights.map(colorSettingInk);
+  behavior.currentHighlightColor = colorSettingToRgba(settings.currentHighlight);
+  behavior.currentHighlightInk = colorSettingInk(settings.currentHighlight);
   return affectsResults;
 }
 
@@ -316,7 +314,14 @@ export function getSearchResults(
       color:
         behavior.matchHighlightColors[
           match.term % behavior.matchHighlightColors.length
-        ] ?? "rgba(255, 234, 0, 0.5)",
+        ] ??
+          colorSettingToRgba(
+            DEFAULT_SETTINGS.matchHighlights[0] ?? { hex: "#ffff00", alpha: 1 },
+          ),
+      ink:
+        behavior.matchHighlightInks[
+          match.term % behavior.matchHighlightInks.length
+        ] ?? null,
     })),
     truncated: end < matches.length,
   };

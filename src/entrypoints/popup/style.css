@@ -11,7 +11,8 @@
   --fg-muted-light: #64748b;
   --border-light: #e2e8f0;
 
-  /* Dark Theme */
+  /* Dark Theme. The side panel takes these values too: the two surfaces
+     render the same search bar, so they cannot disagree about dark. */
   --bg-dark: #0f172a;
   --fg-default-dark: #d1d5db;
   --fg-muted-dark: #9ca3af;
@@ -21,6 +22,7 @@
 :root {
   --bg: var(--bg-light);
   --bg-input: #ffffff;
+  /* `--bg-input` is also what the shared search bar paints its field with. */
   --fg-default: var(--fg-default-light);
   --fg-muted: var(--fg-muted-light);
   --border: var(--border-light);
@@ -119,81 +121,7 @@ body {
   padding: 12px;
 }
 
-.search-bar {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-
-.input-wrapper {
-  position: relative;
-  display: flex;
-  align-items: center;
-  flex: 1;
-}
-
-#popup-query {
-  width: 100%;
-  padding: 9px 180px 9px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--bg-input);
-  color: inherit;
-  font-size: 14px;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-#popup-query:focus {
-  outline: none;
-  border-color: var(--brand-color);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand-color) 20%, transparent);
-}
-
-#popup-query::placeholder {
-  color: var(--fg-muted);
-  opacity: 0.7;
-}
-
-.input-actions {
-  position: absolute;
-  right: 6px;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.input-action-btn {
-  background: rgba(0, 0, 0, 0.06);
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  width: 24px;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--fg-muted);
-  padding: 0;
-  line-height: 1;
-  transition: all 0.2s ease;
-}
-
-.input-action-btn:hover {
-  background: rgba(0, 0, 0, 0.12);
-  color: var(--fg-default);
-}
-
-.input-counter {
-  font-size: 12px;
-  color: var(--fg-muted);
-  margin-right: 4px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+/* The search bar is shared with the side panel: src/shared/ui/search-bar.css. */
 
 .popup-hint {
   margin: 10px 0 0;
@@ -224,16 +152,6 @@ body {
   height: 16px;
   background: var(--border);
   margin: 0 4px;
-}
-
-html.theme-dark .input-action-btn {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--fg-muted);
-}
-
-html.theme-dark .input-action-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: var(--fg-default);
 }
 
 .actions-grid {
@@ -276,7 +194,6 @@ html.theme-dark .input-action-btn:hover {
 }
 
 .button:focus-visible,
-.input-action-btn:focus-visible,
 .button-link:focus-visible {
   outline: 2px solid var(--brand-color);
   outline-offset: 1px;
@@ -385,15 +302,6 @@ html.theme-dark .input-action-btn:hover {
 
 .popup-shell {
   padding: 14px 14px 12px;
-}
-
-.search-bar {
-  gap: 8px;
-}
-
-#popup-query {
-  border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .button {

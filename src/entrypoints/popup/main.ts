@@ -16,6 +16,7 @@ import {
   removeSearchHistory,
   type SearchHistoryEntry,
 } from "../../shared/search-history";
+import "../../shared/ui/search-bar.css";
 import "./style.css";
 
 // ============================================================================

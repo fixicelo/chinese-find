@@ -37,7 +37,10 @@ const VARIANT_DATA_ERRATA: Record<string, { drop: string; traditional: string }>
     垩: { drop: "圣", traditional: "堊" },
     // 园 (公園) is 園's; 圆 is 圓's.
     园: { drop: "圆", traditional: "園" },
-    // 贰 (貳佰) is 貳's; 二 is a different character.
+    // 貳 (貳佰) is the financial form of two and its own character; 二 is
+    // the numeral. The source data simplifies 貳 into 二, which folds the two
+    // together and is why searching 貳 found 二.
+    貳: { drop: "二", traditional: "貳" },
     贰: { drop: "二", traditional: "貳" },
     // 蓥 is 鎣's; 莹 is 瑩's.
     蓥: { drop: "莹", traditional: "鎣" },

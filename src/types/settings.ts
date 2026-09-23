@@ -30,7 +30,7 @@ export enum Theme {
  * Color setting (HEX + alpha).
  *
  * @example
- * { hex: '#ffea00', alpha: 0.5 } // Semi-transparent yellow
+ * { hex: '#ffff00', alpha: 1 } // Opaque yellow, the browser's own find colour
  */
 export type ColorSetting = {
   /** 6-digit HEX color code (including #). */

@@ -1,5 +1,11 @@
+import "../../shared/ui/search-bar.css";
 import "./style.css";
 import { createSearchInputController } from "../../shared/search-input";
+import { createResultItem } from "./result-item";
+import type {
+  SearchResultItem,
+  SearchResultsPayload,
+} from "../../types/messaging";
 import { openOptionsWindow } from "../../shared/utils";
 import type { SearchInputController } from "../../shared/search-input";
 import {
@@ -9,27 +15,11 @@ import {
   type SearchHistoryEntry,
 } from "../../shared/search-history";
 
-type ResultItem = {
-  index: number;
-  snippet: string;
-  text: string;
-  term: number;
-  color: string;
-};
-
-type ResultsPayload = {
-  keyword: string;
-  count: number;
-  index: number;
-  items: ResultItem[];
-  truncated: boolean;
-};
-
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 let connectionGeneration = 0;
 
 const BATCH_SIZE = 200;
-const loadedItems = new Map<number, ResultItem>();
+const loadedItems = new Map<number, SearchResultItem>();
 let totalCount = 0;
 let currentIndex = -1;
 let currentKeyword = "";
@@ -161,43 +151,13 @@ function renderItems(): void {
 
   const fragment = document.createDocumentFragment();
   items.forEach((item) => {
-    const li = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "result-item";
-    button.dataset.index = String(item.index);
-    if (item.index === currentIndex) button.classList.add("current");
-    button.addEventListener("click", () => {
-      send({ type: "navigate-to", index: item.index });
-    });
-
-    const dot = document.createElement("span");
-    dot.className = "result-term";
-    dot.style.backgroundColor = item.color;
-    const text = document.createElement("span");
-    const snippet = item.snippet.replace(/\s+/g, " ").trim() || "(空白)";
-    const matchIndex =
-      item.text.length > 0
-        ? snippet.toLowerCase().indexOf(item.text.toLowerCase())
-        : -1;
-    if (matchIndex >= 0) {
-      const mark = document.createElement("mark");
-      mark.textContent = snippet.slice(
-        matchIndex,
-        matchIndex + item.text.length,
-      );
-      mark.style.backgroundColor = item.color;
-      text.append(
-        snippet.slice(0, matchIndex),
-        mark,
-        snippet.slice(matchIndex + item.text.length),
-      );
-    } else {
-      text.textContent = snippet;
-    }
-    button.append(dot, text);
-    li.appendChild(button);
-    fragment.appendChild(li);
+    fragment.append(
+      createResultItem({
+        item,
+        isCurrent: item.index === currentIndex,
+        onSelect: (index) => send({ type: "navigate-to", index }),
+      }),
+    );
   });
 
   if (hasMore) {
@@ -249,7 +209,7 @@ function handleMessage(msg: any): void {
   if (msg.type === "results") {
     reconnectAttempts = 0;
     clearReconnectTimer();
-    const payload = msg as ResultsPayload;
+    const payload = msg as SearchResultsPayload;
     if (payload.keyword !== currentKeyword) {
       currentKeyword = payload.keyword;
       loadedItems.clear();
