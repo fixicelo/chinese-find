@@ -21,7 +21,7 @@ import { Theme } from "../types/settings";
 export { Theme };
 export type { ColorSetting, UserSettings };
 
-/** The key used to store settings in `browser.storage.sync`. */
+/** The key the settings are stored under, in `browser.storage.local`. */
 const STORAGE_KEY = "chineseFindSettings";
 
 // ============================================================================
@@ -177,7 +177,7 @@ function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
 }
 
 /**
- * Reads settings from storage and merges them with defaults.
+ * Reads settings from local storage and merges them with defaults.
  *
  * This ensures the returned object is always complete, even if only
  * partial settings are stored.
@@ -186,8 +186,8 @@ function normalizeSettings(stored: Partial<UserSettings>): UserSettings {
  */
 export async function getSettings(): Promise<UserSettings> {
   try {
-    const res = await browser.storage.sync.get(STORAGE_KEY);
-    return normalizeSettings(res?.[STORAGE_KEY] ?? {});
+    const stored = await readStoredSettings();
+    return normalizeSettings((stored as Partial<UserSettings>) ?? {});
   } catch (e) {
     console.error(
       "[ChineseFind] Error getting settings, returning defaults.",
@@ -195,6 +195,31 @@ export async function getSettings(): Promise<UserSettings> {
     );
     return DEFAULT_SETTINGS;
   }
+}
+
+/**
+ * Reads the stored settings, moving them out of `sync` the first time.
+ *
+ * They used to live in `browser.storage.sync`, which put a handful of colour
+ * values and toggles in the browser account for no benefit: the search history
+ * was already local, so the two halves of the same feature behaved
+ * differently. Anything previously synchronised is read once and kept here.
+ */
+async function readStoredSettings(): Promise<unknown> {
+  const local = await browser.storage.local.get(STORAGE_KEY);
+  if (local?.[STORAGE_KEY] !== undefined) return local[STORAGE_KEY];
+
+  try {
+    const synced = await browser.storage.sync.get(STORAGE_KEY);
+    const legacy = synced?.[STORAGE_KEY];
+    if (legacy !== undefined) {
+      await browser.storage.local.set({ [STORAGE_KEY]: legacy });
+      return legacy;
+    }
+  } catch {
+    // No sync area, or the browser refused it; the defaults are fine.
+  }
+  return undefined;
 }
 
 /**
@@ -222,7 +247,7 @@ export function updateSettings(
   const write = async (): Promise<UserSettings> => {
     const current = await getSettings();
     const next = { ...current, ...partial };
-    await browser.storage.sync.set({ [STORAGE_KEY]: next });
+    await browser.storage.local.set({ [STORAGE_KEY]: next });
     return next;
   };
 
@@ -247,7 +272,7 @@ export function subscribeToSettings(
     changes: Record<string, Browser.storage.StorageChange>,
     area: string,
   ) => {
-    if (area === "sync" && changes[STORAGE_KEY]?.newValue) {
+    if (area === "local" && changes[STORAGE_KEY]?.newValue) {
       callback(
         normalizeSettings(
           changes[STORAGE_KEY].newValue as Partial<UserSettings>,

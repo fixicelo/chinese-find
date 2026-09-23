@@ -46,7 +46,7 @@ export type ColorSetting = {
 /**
  * The complete structure of user settings.
  *
- * Stored in `browser.storage.sync` and synchronized across devices.
+ * Stored in `browser.storage.local`, on this device only.
  */
 export type UserSettings = {
   /** UI theme preference. */

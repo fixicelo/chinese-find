@@ -2,37 +2,44 @@
 
 繁體中文｜[English](./README.en.md)
 
-增強瀏覽器的中文搜尋功能。輸入關鍵字，即可找到頁面上所有對應的繁體、簡體及異體寫法。比如：搜尋「線」可找到「線」、「线」、「綫」。
+輸入一次關鍵字，就能找到頁面上所有寫法：繁體、簡體、異體。搜「線」，也會找到「线」和「綫」。
 
-**📥 安裝**：[Chrome](https://chrome.google.com/webstore/detail/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
+**安裝**：[Chrome](https://chromewebstore.google.com/detail/chinese-find/ggdpaigngdljdilmcbdeeffahjpmgema)｜[Edge](https://microsoftedge.microsoft.com/addons/detail/peebdkhlndmpmhdlgalnkcmkklipockf)｜[Firefox](https://addons.mozilla.org/addon/chinese-find/)
 
-## ✨ 功能
+## 功能
 
-- **繁簡異體寫法**：同一關鍵字同時匹配繁體、簡體及異體寫法
-- **多關鍵字搜尋**：以空格分隔（至多五個），各以不同顏色標示；以引號（`「…」` 或 `"…"`）括住則視為單一詞組
-- **整頁繁簡轉換**：透過右鍵選單或視窗按鈕，一鍵轉換整頁文字
-- **可自訂**：高亮顏色與快捷鍵行為（想改為`Ctrl+F`？）皆可於設定頁調整
-- **非侵入式高亮**：不修改原始網頁結構達到高亮效果，確保網頁功能穩定不受影響
-- **開源**：所有程式碼皆公開於 GitHub，可供審查
+- **繁簡異體一起找**：一個關鍵字匹配所有寫法
+- **多關鍵字**：空格分隔最多 5 個詞，各有一種顏色；整句可用引號包住（`「…」`、`"…"`）
+- **側邊欄完整列表**：所有結果與上下文一覽，點一下跳過去
+- **整頁繁簡轉換**：右鍵選單或搜尋視窗，一鍵轉換整頁文字
+- **選取文字右鍵搜尋**：選取後按右鍵，直接搜尋它的各種寫法
+- **可自訂**：顏色、快捷鍵、頁內狀態列、主題都在設定頁
+- **不干擾網頁**：高亮不修改頁面內容，網頁功能不受影響
+- **開源**：程式碼公開於 GitHub
 
-## 📖 使用方式
+## 使用方式
 
-1. 按 `Ctrl+Shift+F` 或點選工具列圖示開啟搜尋視窗
-2. 輸入關鍵字，`Enter` 跳至下一個結果
-3. 關閉視窗後高亮保留，可直接在頁面上繼續操作
+1. 按 `Alt+Shift+F`，或點工具列圖示（可在瀏覽器的擴充功能快捷鍵設定變更）
+2. 輸入關鍵字，`Enter` 跳下一個
+3. 關閉視窗後高亮仍在，可繼續在頁面上操作
 
 | 按鍵 | 功能 |
 | --- | --- |
-| `Ctrl+Shift+F` | 開啟搜尋視窗（可於瀏覽器快捷鍵設定變更） |
+| `Alt+Shift+F` | 開啟搜尋視窗（可變更） |
 | `Enter` / `Shift+Enter` | 視窗內：下一個／上一個 |
 | `F3` 或 `Ctrl+G` | 頁面上：下一個（加 `Shift` 反向） |
 | `Esc` | 頁面上：清除高亮 |
 
+第一次安裝會開啟新手指南，帶你釘選圖示、試一次搜尋。
 
-## 🙏 特別鳴謝
+## 隱私
 
-本專案的核心功能，使用了 [**CHAR**](https://github.com/yukiyuqichen/CHAR) 函式庫。特此感謝其開發團隊製作了 NPM 包。
+不對外連線，不收集任何資料。設定與搜尋紀錄只存在這台裝置；搜尋紀錄可關閉，也可隨時清除。詳見[隱私政策](./PRIVACY-POLICY.md)。
 
-## 📄 授權
+## 特別鳴謝
+
+繁簡與異體字資料來自 [**CHAR**](https://github.com/yukiyuqichen/CHAR)，感謝其開發團隊。
+
+## 授權
 
 本專案採用 MIT 授權。

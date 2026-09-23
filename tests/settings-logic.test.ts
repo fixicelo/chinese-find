@@ -8,37 +8,50 @@ import {
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+type AreaMock = {
+  get: (key: string) => Promise<Record<string, unknown>>;
+  set: (items: Record<string, unknown>) => Promise<void>;
+};
+
 type StorageMock = {
-  sync: {
-    get: (key: string) => Promise<Record<string, unknown>>;
-    set: (items: Record<string, unknown>) => Promise<void>;
-  };
+  /** Where settings live now. */
+  local: AreaMock;
+  /** Where they used to, so the move can be tested. */
+  sync: AreaMock;
   onChanged: {
     addListener: ReturnType<typeof vi.fn>;
     removeListener: ReturnType<typeof vi.fn>;
   };
 };
 
-function installStorage(): StorageMock {
-  const store: Record<string, unknown> = {};
+function makeArea(store: Record<string, unknown>, delay: number): AreaMock {
+  return {
+    get: vi.fn(async (key: string) => {
+      await wait(delay);
+      return { [key]: store[key] };
+    }),
+    set: vi.fn(async (items: Record<string, unknown>) => {
+      await wait(5);
+      Object.assign(store, items);
+    }),
+  };
+}
+
+function installStorage(
+  initial: { local?: Record<string, unknown>; sync?: Record<string, unknown> } = {},
+): { storage: StorageMock; local: Record<string, unknown> } {
+  const local: Record<string, unknown> = { ...initial.local };
+  const sync: Record<string, unknown> = { ...initial.sync };
   const storage: StorageMock = {
-    sync: {
-      get: vi.fn(async (key: string) => {
-        await wait(10);
-        return { [key]: store[key] };
-      }),
-      set: vi.fn(async (items: Record<string, unknown>) => {
-        await wait(5);
-        Object.assign(store, items);
-      }),
-    },
+    local: makeArea(local, 10),
+    sync: makeArea(sync, 10),
     onChanged: {
       addListener: vi.fn(),
       removeListener: vi.fn(),
     },
   };
   (globalThis as any).browser.storage = storage;
-  return storage;
+  return { storage, local };
 }
 
 beforeEach(() => {
@@ -86,5 +99,43 @@ describe("default highlight colors", () => {
       hex: "#ff9632",
       alpha: 1,
     });
+  });
+});
+
+describe("settings storage", () => {
+  it("keeps settings on this device", async () => {
+    const { storage, local } = installStorage();
+
+    await updateSettings({ matchCase: true });
+
+    expect(storage.local.set).toHaveBeenCalled();
+    expect(storage.sync.set).not.toHaveBeenCalled();
+    expect((local.chineseFindSettings as { matchCase: boolean }).matchCase).toBe(
+      true,
+    );
+  });
+
+  it("moves settings that were previously synchronised", async () => {
+    const { storage, local } = installStorage({
+      sync: { chineseFindSettings: { matchCase: true, multiTerm: false } },
+    });
+
+    const settings = await getSettings();
+
+    expect(settings.matchCase).toBe(true);
+    expect(settings.multiTerm).toBe(false);
+    // Read once from sync, then kept locally so the next read finds it here.
+    expect(storage.sync.get).toHaveBeenCalledTimes(1);
+    expect(local.chineseFindSettings).toBeDefined();
+  });
+
+  it("does not look at sync once local settings exist", async () => {
+    const { storage } = installStorage({
+      local: { chineseFindSettings: { matchCase: true } },
+      sync: { chineseFindSettings: { matchCase: false } },
+    });
+
+    expect((await getSettings()).matchCase).toBe(true);
+    expect(storage.sync.get).not.toHaveBeenCalled();
   });
 });

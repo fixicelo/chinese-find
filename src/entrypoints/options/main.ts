@@ -140,7 +140,7 @@ if (app) {
             </div>
             <div class="field-group">
               <div class="toggle-control">
-                <label for="show-hud">顯示頁內狀態 HUD</label>
+                <label for="show-hud">顯示頁內狀態列</label>
                 <label class="switch"><input type="checkbox" id="show-hud" /><span class="slider"></span></label>
               </div>
               <p class="field-desc">在頁面右下角顯示關鍵字與結果數，可直接跳上／下一個或關閉。預設關閉。</p>
@@ -157,7 +157,7 @@ if (app) {
                 <label for="clear-history">搜尋紀錄</label>
                 <button type="button" id="clear-history" class="button">清除</button>
               </div>
-              <p class="field-desc">最近搜尋只儲存在本機，不會同步到其他裝置。</p>
+              <p class="field-desc">最近搜尋只存在這台裝置。</p>
             </div>
           </section>
 
@@ -551,7 +551,7 @@ async function main() {
   setupListeners();
   subscribeToSettings((newSettings) => {
     hydrateUI(newSettings);
-    showSaveStatus("設定已同步");
+    showSaveStatus("已更新");
   });
 }
 

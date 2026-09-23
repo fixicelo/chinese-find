@@ -8,9 +8,16 @@ Your chosen settings — highlight colors, search behavior, theme and the shortc
 
 ## Data Storage
 
-This extension utilises the `storage.sync` method to maintain the user's chosen settings, thereby facilitating the browser to synchronise these settings. As a result, these settings become available on all instances of the browser the user is logged into (for example, when using a Mozilla account on desktop versions of Firefox or a Google account on Chrome) across different devices.
+Everything the extension keeps stays on the device it was set on, in the
+browser's local extension storage (`storage.local`): the highlight colours and
+other settings you choose, and the list of recent searches if you leave that
+on. None of it is sent anywhere, and none of it is synchronised between
+devices — a setting changed on one computer does not follow you to another.
 
-For further information, you may refer to these documents: [Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/sync), [Chrome](https://developer.chrome.com/docs/extensions/reference/api/storage), [Edge](https://learn.microsoft.com/en-us/microsoft-edge/extensions-chromium/developer-guide/api-support).
+Recent searches can be turned off, and cleared at any time from the settings
+page.
+
+For further information on the storage this uses, see [Chrome](https://developer.chrome.com/docs/extensions/reference/api/storage), [Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/local) or [Edge](https://learn.microsoft.com/en-us/microsoft-edge/extensions-chromium/developer-guide/api-support).
 
 ## Network Requests
 
