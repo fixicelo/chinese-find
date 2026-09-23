@@ -390,7 +390,7 @@ async function main(): Promise<void> {
     port.onDisconnect.addListener(() => {
       if (receivedContentMessage) return;
 
-      const url = tab.url ?? "";
+      const url = tab?.url ?? "";
       const canReload = /^(https?|file):/i.test(url);
       showWarningBanner(
         canReload ? "請重新整理頁面以啟用擴充功能" : "此頁面不支援擴充功能",

@@ -207,7 +207,8 @@ function renderItems(): void {
     button.className = "result-item load-more";
     button.textContent = "載入更多";
     button.addEventListener("click", () => {
-      const lastIndex = items.length > 0 ? items[items.length - 1].index : -1;
+      const last = items[items.length - 1];
+      const lastIndex = last === undefined ? -1 : last.index;
       requestBatch(lastIndex + 1);
     });
     li.appendChild(button);

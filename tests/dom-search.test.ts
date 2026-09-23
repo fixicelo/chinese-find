@@ -107,6 +107,8 @@ describe("cross-node matching", () => {
   it("produces Ranges with correct text-node boundaries", async () => {
     document.body.innerHTML = "<p>智慧<b>中</b>文</p>";
     const [match] = await search("慧中文");
+    expect(match).toBeDefined();
+    if (match === undefined) return;
     expect(match.range.startContainer.nodeType).toBe(Node.TEXT_NODE);
     expect(match.range.startOffset).toBe(1);
     expect(match.range.endContainer.textContent).toBe("文");

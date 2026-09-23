@@ -53,15 +53,16 @@ const tables: Record<string, string> = {
 function flattenConversionTable(
   raw: Record<string, string[]>,
 ): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(raw)
-      .filter(([, candidates]) => candidates[0])
-      .map(([key, candidates]) => [key, candidates[0]]),
-  );
+  const flat: Record<string, string> = {};
+  for (const [key, candidates] of Object.entries(raw)) {
+    const first = candidates[0];
+    if (first !== undefined) flat[key] = first;
+  }
+  return flat;
 }
 
-const rawV2s = JSON.parse(tables["v2s.json"]) as Record<string, string[]>;
-const rawV2t = JSON.parse(tables["v2t.json"]) as Record<string, string[]>;
+const rawV2s = JSON.parse(tables["v2s.json"] ?? "{}") as Record<string, string[]>;
+const rawV2t = JSON.parse(tables["v2t.json"] ?? "{}") as Record<string, string[]>;
 tables["v2s.json"] = JSON.stringify(flattenConversionTable(rawV2s));
 tables["v2t.json"] = JSON.stringify(flattenConversionTable(rawV2t));
 tables["search-map.json"] = serializeSearchMap(

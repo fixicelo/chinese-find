@@ -167,8 +167,10 @@ export function mountPopupDemo(
     if (settings === null) return "rgba(255, 234, 0, 0.5)";
     const palette = settings.matchHighlights;
     if (hit.index === current) return colorSettingToRgba(settings.currentHighlight);
-    if (palette.length === 0) return "rgba(255, 234, 0, 0.5)";
-    return colorSettingToRgba(palette[hit.term % palette.length]);
+    const color = palette[hit.term % Math.max(palette.length, 1)];
+    return color === undefined
+      ? "rgba(255, 234, 0, 0.5)"
+      : colorSettingToRgba(color);
   };
 
   const paint = (): void => {
@@ -266,7 +268,7 @@ export function mountPopupDemo(
           const end = folded.offsets
             ? folded.offsets[at + needle.length]
             : at + needle.length;
-          if (end > start) {
+          if (start !== undefined && end !== undefined && end > start) {
             found.push({ block: blockIndex, start, end, term: termIndex, index: 0 });
           }
           at = folded.text.indexOf(needle, at + needle.length);

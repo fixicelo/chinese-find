@@ -279,7 +279,8 @@ function setRegistryEntry(name: string, highlight: Highlight): void {
 function syncHighlightRegistry(): void {
   if (registryBuckets === null || registryCurrent === null) return;
   registryBuckets.forEach((bucket, i) => {
-    setRegistryEntry(MATCH_HIGHLIGHT_NAMES[i], bucket);
+    const name = MATCH_HIGHLIGHT_NAMES[i];
+    if (name !== undefined) setRegistryEntry(name, bucket);
   });
   setRegistryEntry(CURRENT_HIGHLIGHT_NAME, registryCurrent);
 }
@@ -295,11 +296,12 @@ function rebuildHighlightRegistry(): void {
 
   for (let i = 0; i < lastMatches.length; i++) {
     const match = lastMatches[i];
+    if (match === undefined) continue;
     ensureShadowHighlightStyles(match.range);
     if (i === lastCurrentIndex) {
       current.add(match.range);
     } else {
-      buckets[match.term % MATCH_HIGHLIGHT_NAMES.length].add(match.range);
+      buckets[match.term % MATCH_HIGHLIGHT_NAMES.length]?.add(match.range);
     }
   }
 
@@ -329,11 +331,11 @@ function updateHighlightRegistryIncrementally(
     registryCurrent.delete(previous.range);
     registryBuckets[
       previous.term % MATCH_HIGHLIGHT_NAMES.length
-    ].add(previous.range);
+    ]?.add(previous.range);
   }
 
   if (next) {
-    registryBuckets[next.term % MATCH_HIGHLIGHT_NAMES.length].delete(
+    registryBuckets[next.term % MATCH_HIGHLIGHT_NAMES.length]?.delete(
       next.range,
     );
     registryCurrent.add(next.range);

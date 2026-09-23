@@ -376,11 +376,13 @@ function toOriginalEnd(
   if (end >= map.length) return originalLength;
 
   const lastChunkStart = map[end - 1];
-  if (map[end] > lastChunkStart) return map[end];
+  const next = map[end];
+  if (lastChunkStart === undefined || next === undefined) return originalLength;
+  if (next > lastChunkStart) return next;
 
   let j = end;
   while (j < map.length && map[j] === lastChunkStart) j++;
-  return j < map.length ? map[j] : originalLength;
+  return map[j] ?? originalLength;
 }
 
 // ============================================================================
@@ -389,17 +391,21 @@ function toOriginalEnd(
 
 /** Binary search for the segment containing the given block offset. */
 function findSegment(segments: Segment[], offset: number): Segment {
+  const first = segments[0];
+  if (first === undefined) throw new Error("findSegment needs a segment");
+
   let lo = 0;
   let hi = segments.length - 1;
   while (lo < hi) {
     const mid = (lo + hi + 1) >> 1;
-    if (segments[mid].start <= offset) {
+    const segment = segments[mid];
+    if (segment !== undefined && segment.start <= offset) {
       lo = mid;
     } else {
       hi = mid - 1;
     }
   }
-  return segments[lo];
+  return segments[lo] ?? first;
 }
 
 /**
@@ -436,6 +442,8 @@ function isFullyClipped(style: CSSStyleDeclaration): boolean {
     const numbers = clip.match(/-?\d*\.?\d+/g);
     if (numbers && numbers.length >= 4) {
       const [top, right, bottom, left] = numbers.map(Number);
+      if (top === undefined || right === undefined) return false;
+      if (bottom === undefined || left === undefined) return false;
       if (bottom <= top || right <= left) return true;
     }
   }
@@ -583,13 +591,13 @@ function searchBlockWithKeywords(
 
   for (let term = 0; term < keywords.length; term++) {
     const keyword = keywords[term];
-    if (text.length < keyword.length) continue;
+    if (keyword === undefined || text.length < keyword.length) continue;
 
     let index = text.indexOf(keyword);
     while (index !== -1 && hits.length < maxHits) {
       const start = map === null ? index : map[index];
       const end = toOriginalEnd(map, index + keyword.length, block.text.length);
-      if (end > start) hits.push({ start, end, term });
+      if (start !== undefined && end > start) hits.push({ start, end, term });
       index = text.indexOf(keyword, index + keyword.length);
     }
   }
@@ -636,8 +644,10 @@ export async function performSearch(
   let regex: RegExp | null = null;
   let searchableKeywords: string[] = [];
   if (options.useRegex) {
+    const pattern = terms[0];
+    if (pattern === undefined) return [];
     try {
-      regex = new RegExp(terms[0], options.matchCase ? "g" : "gi");
+      regex = new RegExp(pattern, options.matchCase ? "g" : "gi");
     } catch (e) {
       console.error("[ChineseFind] Invalid Regex:", e);
       return [];

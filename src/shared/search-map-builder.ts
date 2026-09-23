@@ -115,9 +115,10 @@ export function flattenConversionTables(
 }
 
 function pickCycle(path: string[], start: number): string {
-  let best = path[start];
+  let best = path[start] ?? "";
   for (let i = start + 1; i < path.length; i++) {
-    if (path[i] < best) best = path[i];
+    const candidate = path[i];
+    if (candidate !== undefined && candidate < best) best = candidate;
   }
   return best;
 }

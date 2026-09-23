@@ -130,7 +130,9 @@ async function loadSearchMap(): Promise<Map<string, string>> {
     }
     const map = new Map<string, string>();
     for (let i = 0; i < codePoints.length; i += 2) {
-      map.set(codePoints[i], codePoints[i + 1]);
+      const key = codePoints[i];
+      const value = codePoints[i + 1];
+      if (key !== undefined && value !== undefined) map.set(key, value);
     }
     return map;
   }
@@ -146,11 +148,12 @@ async function buildFallbackSearchMap(): Promise<Map<string, string>> {
   const resolve = (char: string): string => {
     const seen = new Set<string>();
     let current = char;
-    while (mapping[current] && seen.has(current) === false) {
+    let next = mapping[current];
+    while (next !== undefined && seen.has(current) === false) {
       seen.add(current);
-      const next = mapping[current];
       if (next === current) break;
       current = next;
+      next = mapping[current];
     }
     return current;
   };

@@ -74,9 +74,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
  * @internal
  */
 function hexToRgb(hex: string): { r: number; g: number; b: number } | null {
-  const match = hex.match(/^#?([0-9a-fA-F]{6})$/);
-  if (!match) return null;
-  const value = match[1];
+  const value = /^#?([0-9a-fA-F]{6})$/.exec(hex)?.[1];
+  if (value === undefined) return null;
   return {
     r: parseInt(value.slice(0, 2), 16),
     g: parseInt(value.slice(2, 4), 16),

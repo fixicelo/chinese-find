@@ -389,8 +389,8 @@ function parseSearchTerms(raw: string): string[] {
     /^“(.+)”$/s.exec(trimmed) ??
     /^「(.+)」$/s.exec(trimmed) ??
     /^『(.+)』$/s.exec(trimmed);
-  if (quoted) return [quoted[1]];
-  return trimmed.split(/\s+/);
+  const inner = quoted?.[1];
+  return inner === undefined ? trimmed.split(/\s+/) : [inner];
 }
 
 function updateHud(): void {
@@ -428,7 +428,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
 
   const oldCurrentRange =
     currentIndex >= 0 && currentIndex < matches.length
-      ? matches[currentIndex].range
+      ? (matches[currentIndex]?.range ?? null)
       : null;
   const oldCurrentIndex = currentIndex;
 

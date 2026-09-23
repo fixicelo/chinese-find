@@ -25,7 +25,7 @@ const colorRow = (
 ) => `
             <div class="color-row${extraClass}">
               <span class="color-swatch">
-                <span class="swatch-chip" data-swatch-chip="${key}" aria-hidden="true">A</span>
+                <span class="swatch-chip" data-swatch-chip="${key}" aria-hidden="true"></span>
                 <input type="color" id="${colorId}" aria-label="${label}顏色" />
               </span>
               <span class="color-name">${label}</span>
@@ -267,7 +267,11 @@ function hydrateUI(s: UserSettings) {
 
   // Colors
   termColorDom.forEach((refs, i) => {
-    const color = s.matchHighlights[i] ?? DEFAULT_SETTINGS.matchHighlights[i];
+    const color =
+      s.matchHighlights[i] ?? DEFAULT_SETTINGS.matchHighlights[i] ?? {
+        hex: "#ffff00",
+        alpha: 1,
+      };
     if (refs.color) refs.color.value = color.hex;
     if (refs.alpha) refs.alpha.value = color.alpha.toString();
     if (refs.alphaValue) refs.alphaValue.textContent = formatAlpha(color.alpha);
@@ -293,12 +297,10 @@ function hydrateUI(s: UserSettings) {
 }
 
 function updatePreview(s: UserSettings) {
-  /** A chip shows the highlight itself: its colour, and the text on it. */
+  /** A chip is the highlight's colour, and doubles as the picker. */
   const paintChip = (key: string, color: ColorSetting) => {
     const chip = dom.swatchChips.get(key);
-    if (!chip) return;
-    chip.style.background = colorSettingToRgba(color);
-    chip.style.color = colorSettingInk(color) ?? "var(--fg-default)";
+    if (chip) chip.style.background = colorSettingToRgba(color);
   };
 
   s.matchHighlights.forEach((color, i) => {
@@ -367,10 +369,13 @@ function setupListeners() {
     const newSettings: Partial<UserSettings> = {};
 
     const base = currentSettings ?? DEFAULT_SETTINGS;
-    newSettings.matchHighlights = termColorDom.map((refs, i) => ({
-      hex: refs.color?.value ?? base.matchHighlights[i].hex,
-      alpha: refs.alpha?.valueAsNumber ?? base.matchHighlights[i].alpha,
-    }));
+    newSettings.matchHighlights = termColorDom.map((refs, i) => {
+      const fallback = base.matchHighlights[i] ?? { hex: "#ffff00", alpha: 1 };
+      return {
+        hex: refs.color?.value ?? fallback.hex,
+        alpha: refs.alpha?.valueAsNumber ?? fallback.alpha,
+      };
+    });
     if (dom.currentColor && dom.currentAlpha) {
       newSettings.currentHighlight = {
         hex: dom.currentColor.value,

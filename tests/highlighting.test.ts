@@ -71,16 +71,21 @@ describe("Highlight API rendering", () => {
 
     const bucket = registry.get("chinese-find-match");
     const current = registry.get("chinese-find-current");
-    expect(bucket?.has(ranges[1])).toBe(true);
-    expect(current?.has(ranges[0])).toBe(true);
+    const [first, second] = ranges;
+    expect(first).toBeDefined();
+    expect(second).toBeDefined();
+    if (first === undefined || second === undefined) return;
+
+    expect(bucket?.has(second)).toBe(true);
+    expect(current?.has(first)).toBe(true);
 
     renderHighlights(container, matches, 1);
 
     expect(MockHighlight.instances).toBe(6);
-    expect(bucket?.has(ranges[0])).toBe(true);
-    expect(bucket?.has(ranges[1])).toBe(false);
-    expect(current?.has(ranges[0])).toBe(false);
-    expect(current?.has(ranges[1])).toBe(true);
+    expect(bucket?.has(first)).toBe(true);
+    expect(bucket?.has(second)).toBe(false);
+    expect(current?.has(first)).toBe(false);
+    expect(current?.has(second)).toBe(true);
   });
 });
 
