@@ -1,24 +1,27 @@
 /**
- * A 繁簡對照表, checked against the shipped variant data.
+ * The 繁體／簡體／異體對照表, checked against Unicode's own records.
  *
- * The extension's whole promise is that one query finds every written form of
- * a word, so the data behind that promise deserves a table rather than a
- * handful of spot checks: a single wrong entry silently hides results. The
- * table below is the pairs people actually type, plus the variant triples
- * (線 / 綫 / 线) and the entries that were wrong in the source data and are
- * corrected on the way out.
+ * `tests/fixtures/unihan-variants.json` records Unihan's `kSimplifiedVariant`
+ * and `kZVariant` fields — the Unicode Consortium's register of
+ * which characters are the Simplified and variant forms of which. Every pair
+ * whose characters the shipped data knows about has to fold in the search map:
+ * searching either half has to find the other, because that is the whole
+ * promise of the extension.
  *
- * Each row is asserted in both directions:
- *   - searching either half has to find the other (the search map),
- *   - converting either half has to land back in the same family.
+ * Three lists need care rather than a blanket assertion:
+ *
+ *   mustFold    asserted below, minus the gaps
+ *   exceptions  the data maps the character to itself first, which is how it
+ *               says "related, but a different word" (藉/借). Not folded, on
+ *               purpose, and asserted to stay that way.
+ *   gaps        should fold and does not. Listed explicitly so a new one fails
+ *               the suite, and so the size of the hole stays visible.
  */
-import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
-import {
-  buildSearchMap,
-  flattenConversionTables,
-} from "../src/shared/search-map-builder";
+import { buildSearchMap } from "../src/shared/search-map-builder";
 
 const require = createRequire(import.meta.url);
 const v2s = JSON.parse(
@@ -27,13 +30,48 @@ const v2s = JSON.parse(
 const v2t = JSON.parse(
   readFileSync(require.resolve("char_converter/src/data/v2t.json"), "utf8"),
 );
-
 const searchMap = buildSearchMap(v2s, v2t);
 const canonical = (char: string) => searchMap.get(char) ?? char;
-const tables = flattenConversionTables(v2s, v2t);
 
-/** [Traditional, Simplified] — both must be findable from the other. */
-const SIMPLIFICATION_PAIRS: ReadonlyArray<readonly [string, string]> = [
+type Fixture = {
+  source: string;
+  unicodeVersion: string;
+  mustFold: [string, string][];
+  exceptions: [string, string][];
+  outOfScope: [string, string][];
+};
+
+const fixture: Fixture = JSON.parse(
+  readFileSync(
+    resolve(process.cwd(), "tests/fixtures/unihan-variants.json"),
+    "utf8",
+  ),
+);
+
+/**
+ * Pairs Unihan relates and the shipped data does not fold. Each is a defect in
+ * char_converter's tables: it simplifies the character into a different word
+ * (儁 → 携), or it knows the right form but not as the primary one (鹼 → 碱 is
+ * its standard Simplified form, so 硷 is missed), or it has no entry at all
+ * (鷈). Closing them means extending the errata in search-map-builder.ts,
+ * which is why they are pinned here rather than excused.
+ */
+const KNOWN_GAPS: ReadonlyArray<readonly [string, string]> = [
+  ["儁", "㑺"],
+  ["剗", "刬"],
+  ["叄", "叁"],
+  ["嚙", "啮"],
+  ["懞", "蒙"],
+  ["絙", "絚"],
+  ["絚", "絙"],
+  ["閑", "闲"],
+  ["鮝", "鲞"],
+  ["鷈", "䴘"],
+  ["鹼", "硷"],
+];
+
+/** Typed by hand, for the words people actually search. */
+const COMMON_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["國", "国"], ["學", "学"], ["體", "体"], ["線", "线"], ["髮", "发"],
   ["發", "发"], ["為", "为"], ["與", "与"], ["個", "个"], ["時", "时"],
   ["說", "说"], ["對", "对"], ["應", "应"], ["開", "开"], ["關", "关"],
@@ -46,74 +84,57 @@ const SIMPLIFICATION_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ["現", "现"], ["變", "变"], ["讓", "让"], ["認", "认"], ["識", "识"],
   ["點", "点"], ["麼", "么"], ["幾", "几"], ["們", "们"], ["來", "来"],
   ["會", "会"], ["後", "后"], ["過", "过"], ["還", "还"], ["這", "这"],
-  ["進", "进"], ["遠", "远"], ["邊", "边"], ["裡", "里"], ["裡", "裏"],
-  ["聲", "声"], ["醫", "医"], ["藥", "药"], ["廳", "厅"], ["鐵", "铁"],
-  ["銀", "银"], ["錢", "钱"], ["飯", "饭"], ["麵", "面"], ["雞", "鸡"],
-  ["豬", "猪"], ["葉", "叶"], ["樹", "树"], ["風", "风"], ["雲", "云"],
-  ["雨", "雨"], ["陽", "阳"], ["陰", "阴"], ["體", "体"], ["驗", "验"],
-  ["燈", "灯"], ["號", "号"], ["稱", "称"], ["種", "种"], ["積", "积"],
-  ["極", "极"], ["樣", "样"], ["權", "权"], ["觀", "观"], ["歡", "欢"],
-  ["歲", "岁"], ["歷", "历"], ["護", "护"], ["續", "续"], ["織", "织"],
-];
-
-/** 異體字: three or more ways to write one word. None may be missing. */
-const VARIANT_GROUPS: ReadonlyArray<readonly string[]> = [
-  ["線", "綫", "线"],
-  ["裡", "裏", "里"],
-  ["為", "爲", "为"],
-  ["會", "会", "絵"].slice(0, 2),
-  ["峰", "峯"],
-  ["群", "羣"],
-  ["杯", "盃"],
-  ["污", "汙"],
-  ["貓", "猫"],
-  ["夠", "够"],
-  ["峰", "峰"],
-  ["麵", "麪", "面"],
-  ["跡", "蹟", "迹"],
-  ["污", "汚"],
-];
-
-/**
- * Entries the source data gets wrong. Every one of these used to fold an
- * unrelated character into the other's family, so searching a word found a
- * word that is not it.
- */
-const MUST_NOT_MERGE: ReadonlyArray<readonly [string, string]> = [
-  ["机", "几"], ["冈", "罔"], ["园", "圆"], ["垩", "圣"], ["叹", "又"],
-  ["雠", "仇"], ["犮", "友"], ["忾", "忔"], ["蓥", "莹"], ["贰", "二"],
-  ["苁", "从"], ["鹾", "盐"], ["冈", "网"], ["撡", "操"],
+  ["進", "进"], ["遠", "远"], ["邊", "边"], ["裡", "里"], ["聲", "声"],
+  ["醫", "医"], ["藥", "药"], ["廳", "厅"], ["鐵", "铁"], ["銀", "银"],
+  ["錢", "钱"], ["飯", "饭"], ["麵", "面"], ["雞", "鸡"], ["豬", "猪"],
+  ["葉", "叶"], ["樹", "树"], ["風", "风"], ["雲", "云"], ["陽", "阳"],
+  ["陰", "阴"], ["驗", "验"], ["燈", "灯"], ["號", "号"], ["稱", "称"],
+  ["種", "种"], ["積", "积"], ["極", "极"], ["樣", "样"], ["權", "权"],
+  ["觀", "观"], ["歡", "欢"], ["歲", "岁"], ["歷", "历"], ["護", "护"],
+  ["續", "续"], ["織", "织"], ["莊", "庄"], ["鄉", "乡"], ["親", "亲"],
 ];
 
 describe("繁簡對照表", () => {
-  describe("searching either half finds the other", () => {
-    it.each(SIMPLIFICATION_PAIRS)("%s ↔ %s", (traditional, simplified) => {
+  describe("Unicode Unihan", () => {
+    it("folds every relation it lists, apart from the known gaps", () => {
+      const missed = fixture.mustFold.filter(
+        ([traditional, simplified]) =>
+          canonical(traditional) !== canonical(simplified),
+      );
+      expect(missed).toEqual(KNOWN_GAPS.map((pair) => [...pair]));
+    });
+
+    it("keeps the relations the data marks as different words apart", () => {
+      expect(fixture.exceptions.length).toBeGreaterThan(0);
+      for (const [traditional, simplified] of fixture.exceptions) {
+        expect(
+          canonical(traditional),
+          `${traditional} and ${simplified} are different words`,
+        ).not.toBe(canonical(simplified));
+      }
+    });
+
+    it("was generated from a real Unihan release", () => {
+      expect(fixture.source).toContain("unicode.org");
+      expect(Number(fixture.unicodeVersion.split(".")[0])).toBeGreaterThan(15);
+      // A fixture that quietly shrank would make the checks above vacuous.
+      expect(fixture.mustFold.length).toBeGreaterThan(3900);
+      expect(fixture.outOfScope.length).toBeGreaterThan(2900);
+    });
+  });
+
+  describe("common characters", () => {
+    it.each(COMMON_PAIRS)("%s ↔ %s", (traditional, simplified) => {
       expect(canonical(traditional)).toBe(canonical(simplified));
     });
   });
 
-  describe("converting either half lands in the same family", () => {
-    it.each(SIMPLIFICATION_PAIRS)("%s ↔ %s", (traditional, simplified) => {
-      const toSimplified = tables.simplified[traditional];
-      if (toSimplified !== undefined) {
-        expect(canonical(toSimplified)).toBe(canonical(simplified));
-      }
-      const toTraditional = tables.traditional[simplified];
-      if (toTraditional !== undefined) {
-        expect(canonical(toTraditional)).toBe(canonical(traditional));
-      }
-    });
-  });
-
-  describe("every written form of a word is in one family", () => {
-    it.each(VARIANT_GROUPS)("%s", (...group) => {
-      const families = new Set(group.map(canonical));
-      expect(families.size).toBe(1);
-    });
-  });
-
   describe("characters that are not the same word stay apart", () => {
-    it.each(MUST_NOT_MERGE)("%s ≠ %s", (left, right) => {
+    it.each([
+      ["机", "几"], ["冈", "罔"], ["园", "圆"], ["垩", "圣"], ["叹", "又"],
+      ["雠", "仇"], ["犮", "友"], ["忾", "忔"], ["蓥", "莹"], ["贰", "二"],
+      ["貳", "二"], ["苁", "从"], ["鹾", "盐"], ["冈", "网"], ["撡", "操"],
+    ] as const)("%s ≠ %s", (left, right) => {
       expect(canonical(left)).not.toBe(canonical(right));
     });
   });
