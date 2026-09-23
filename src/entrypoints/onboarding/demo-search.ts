@@ -17,6 +17,7 @@ import {
 } from "../../shared/converter-logic";
 import { createSearchInputController } from "../../shared/search-input";
 import {
+  colorSettingInk,
   colorSettingToRgba,
   getSettings,
   subscribeToSettings,
@@ -175,6 +176,16 @@ export function mountPopupDemo(
       const hit = hits[Number(mark.dataset.index)];
       if (!hit) return;
       mark.style.backgroundColor = colorOf(hit);
+      // Opaque highlights also own the text color, as the browser's do.
+      const setting =
+        settings === null
+          ? null
+          : hit.index === current
+            ? settings.currentHighlight
+            : (settings.matchHighlights[
+                hit.term % Math.max(settings.matchHighlights.length, 1)
+              ] ?? null);
+      mark.style.color = setting ? (colorSettingInk(setting) ?? "") : "";
     });
   };
 

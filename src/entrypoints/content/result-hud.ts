@@ -46,7 +46,8 @@ const HUD_STYLES = `
   white-space: nowrap;
 }
 .counter {
-  color: #93c5fd;
+  /* The extension's teal, readable on the pill's dark surface. */
+  color: #8ed0da;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -59,8 +60,23 @@ button {
   place-items: center;
   width: 22px;
 }
-button:hover, button:focus-visible {
+button:hover {
   background: rgba(148, 163, 184, 0.25);
+}
+/* The reset above removes the browser's focus ring, so draw one. */
+button:focus-visible {
+  background: rgba(148, 163, 184, 0.25);
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+@media (forced-colors: active) {
+  .hud {
+    background: Canvas;
+    border-color: CanvasText;
+    box-shadow: none;
+    color: CanvasText;
+  }
+  .counter { color: CanvasText; }
 }
 `;
 

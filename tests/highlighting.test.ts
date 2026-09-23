@@ -83,3 +83,46 @@ describe("Highlight API rendering", () => {
     expect(current?.has(ranges[1])).toBe(true);
   });
 });
+
+describe("overlay fallback rendering", () => {
+  it("multiplies over the page instead of hiding the words", async () => {
+    // No Highlight API in this module instance: jsdom has none, and the
+    // globals stubbed above are cleared first.
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
+      callback();
+      return 1;
+    });
+
+    const highlight = await import(
+      "../src/entrypoints/content/highlighting"
+    );
+    expect(highlight.needsViewportTracking).toBe(true);
+
+    const container = document.createElement("div");
+    const text = document.createTextNode("線");
+    document.body.append(text);
+    const range = document.createRange();
+    range.selectNodeContents(text);
+
+    highlight.renderHighlights(
+      container,
+      [
+        {
+          range,
+          term: 0,
+          text: "線",
+        } as never,
+      ],
+      0,
+    );
+
+    const rules = document.getElementById("chinese-find-styles")?.textContent;
+    expect(rules).toBeTruthy();
+    // An opaque overlay would paint over the words; the page has to show
+    // through, so the mark blends with it.
+    expect(rules).toContain("mix-blend-mode: multiply");
+    expect(container.querySelector(".chinese-find-highlight.current")).not.toBeNull();
+  });
+});

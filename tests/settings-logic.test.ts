@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  colorSettingInk,
+  DEFAULT_SETTINGS,
   getSettings,
   updateSettings,
 } from "../src/shared/settings-logic";
@@ -53,5 +55,36 @@ describe("settings write serialization", () => {
     const settings = await getSettings();
     expect(settings.matchCase).toBe(true);
     expect(settings.multiTerm).toBe(false);
+  });
+});
+
+describe("colorSettingInk", () => {
+  it("forces black text on an opaque light highlight, like the browser", () => {
+    expect(colorSettingInk({ hex: "#ffff00", alpha: 1 })).toBe("#000");
+    expect(colorSettingInk({ hex: "#ff9632", alpha: 1 })).toBe("#000");
+    expect(colorSettingInk(DEFAULT_SETTINGS.currentHighlight)).toBe("#000");
+  });
+
+  it("uses white text on an opaque dark highlight", () => {
+    expect(colorSettingInk({ hex: "#1e3a8a", alpha: 1 })).toBe("#fff");
+    expect(colorSettingInk({ hex: "#000000", alpha: 1 })).toBe("#fff");
+  });
+
+  it("leaves the page's text color alone when the highlight is translucent", () => {
+    expect(colorSettingInk({ hex: "#ffff00", alpha: 0.5 })).toBeNull();
+    expect(colorSettingInk({ hex: "#1e3a8a", alpha: 0.95 })).toBeNull();
+  });
+});
+
+describe("default highlight colors", () => {
+  it("uses Chromium's own find-in-page pair, opaque", () => {
+    expect(DEFAULT_SETTINGS.matchHighlights[0]).toEqual({
+      hex: "#ffff00",
+      alpha: 1,
+    });
+    expect(DEFAULT_SETTINGS.currentHighlight).toEqual({
+      hex: "#ff9632",
+      alpha: 1,
+    });
   });
 });

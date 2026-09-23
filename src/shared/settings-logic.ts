@@ -29,19 +29,24 @@ const STORAGE_KEY = "chineseFindSettings";
 // ============================================================================
 
 /**
- * Default per-term match colors: yellow follows the universal find-in-page
- * convention; the rest are picked for hue separation and readability on
- * both light and dark pages at moderate alpha. Current result is orange,
- * clearly distinct from all of them (mirrors native Chrome find).
+ * Default per-term match colors. The first two are Chromium's own
+ * find-in-page colors — pure yellow for matches, orange for the active match
+ * (`LayoutTheme::PlatformTextSearchHighlightColor`) — so the extension marks
+ * text exactly the way the browser's own find bar does. The rest are picked
+ * for hue separation on both light and dark pages.
+ *
+ * They are opaque on purpose: a translucent highlight takes on the page
+ * underneath and reads as washed out. `colorSettingInk` supplies the matching
+ * text color, which is how Chromium keeps black text legible on them.
  */
 const DEFAULT_MATCH_COLORS: ColorSetting[] = [
-  { hex: "#ffea00", alpha: 0.5 }, // 黃
-  { hex: "#50be6e", alpha: 0.45 }, // 綠
-  { hex: "#5aa0ff", alpha: 0.45 }, // 藍
-  { hex: "#ff78be", alpha: 0.45 }, // 粉
-  { hex: "#b482ff", alpha: 0.45 }, // 紫
+  { hex: "#ffff00", alpha: 1 }, // 黃
+  { hex: "#50be6e", alpha: 1 }, // 綠
+  { hex: "#5aa0ff", alpha: 1 }, // 藍
+  { hex: "#ff78be", alpha: 1 }, // 粉
+  { hex: "#b482ff", alpha: 1 }, // 紫
 ];
-const DEFAULT_CURRENT_COLOR: ColorSetting = { hex: "#ff9800", alpha: 0.7 };
+const DEFAULT_CURRENT_COLOR: ColorSetting = { hex: "#ff9632", alpha: 1 };
 
 /**
  * Default settings, used for initialization or resetting.
@@ -102,6 +107,34 @@ export function colorSettingToRgba(setting: ColorSetting): string {
   const rgb = hexToRgb(setting.hex);
   if (!rgb) return "rgba(255, 234, 0, 0.5)"; // fallback
   return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, ${clampAlpha(setting.alpha)})`;
+}
+
+/**
+ * The text color to paint on an opaque highlight, or null to leave the page's
+ * own color alone.
+ *
+ * Chromium forces black text on its opaque find highlight; for a color the
+ * user picked, the readable choice is whichever of black or white contrasts
+ * with it (the WCAG threshold is a relative luminance of 0.179). Translucent
+ * highlights let the page show through, so they keep the page's text color.
+ *
+ * @returns `"#000"`, `"#fff"`, or null.
+ */
+export function colorSettingInk(setting: ColorSetting): string | null {
+  if (setting.alpha < 1) return null;
+  const rgb = hexToRgb(setting.hex);
+  if (!rgb) return null;
+
+  const linear = (channel: number): number => {
+    const value = channel / 255;
+    return value <= 0.03928
+      ? value / 12.92
+      : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b);
+
+  return luminance > 0.179 ? "#000" : "#fff";
 }
 
 // ============================================================================

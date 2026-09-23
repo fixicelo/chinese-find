@@ -24,7 +24,9 @@
  */
 
 import {
+  colorSettingInk,
   colorSettingToRgba,
+  type ColorSetting,
   DEFAULT_SETTINGS,
   type UserSettings,
 } from "../../shared/settings-logic";
@@ -116,20 +118,32 @@ let currentRulesText = buildHighlightRules(DEFAULT_SETTINGS);
 function buildHighlightRules(settings: UserSettings): string {
   const termColors = settings.matchHighlights.map(colorSettingToRgba);
   const currentColor = colorSettingToRgba(settings.currentHighlight);
+  // An opaque highlight covers the page, so the text color is ours to pick;
+  // that is what makes it read like the browser's own find bar.
+  const ink = (setting: ColorSetting): string => {
+    const color = colorSettingInk(setting);
+    return color ? ` color: ${color};` : "";
+  };
+  const termInks = settings.matchHighlights.map(ink);
+  const currentInk = ink(settings.currentHighlight);
 
   const rules = MATCH_HIGHLIGHT_NAMES.map(
     (name, i) =>
       `::highlight(${name}) { background-color: ${
         termColors[i % termColors.length]
-      }; }`,
+      };${termInks[i % termInks.length]} }`,
   );
   rules.push(
-    `::highlight(${CURRENT_HIGHLIGHT_NAME}) { background-color: ${currentColor}; }`,
+    `::highlight(${CURRENT_HIGHLIGHT_NAME}) { background-color: ${currentColor};${currentInk} }`,
   );
 
-  // Overlay fallback path (kept visually equivalent to ::highlight).
+  // Overlay fallback path. `::highlight` repaints the text along with the
+  // background; an overlay only paints a rectangle on top of the words, so an
+  // opaque colour would hide them. Multiplying with the page keeps dark text
+  // dark under a full-strength highlight, which is what a highlighter pen does
+  // and the closest the fallback gets to the native look.
   rules.push(
-    `.chinese-find-highlight { background: ${termColors[0]}; pointer-events: none; position: relative; z-index: 9999; }`,
+    `.chinese-find-highlight { background: ${termColors[0]}; mix-blend-mode: multiply; pointer-events: none; position: relative; z-index: 9999; }`,
   );
   termColors.slice(1).forEach((color, i) => {
     rules.push(`.chinese-find-highlight.k${i + 1} { background: ${color}; }`);
@@ -171,16 +185,16 @@ function adoptSettingsSheet(): void {
     }
     return;
   }
-  if (!sheet) {
-    if (!fallbackStyleElement) {
-      fallbackStyleElement = document.createElement("style");
-      fallbackStyleElement.id = "chinese-find-styles";
-      (document.head ?? document.documentElement).appendChild(
-        fallbackStyleElement,
-      );
-    }
-    fallbackStyleElement.textContent = currentRulesText;
+  // Either there is no constructable sheet, or the document cannot adopt one.
+  // Both need a real <style> element, or the highlights would go unstyled.
+  if (!fallbackStyleElement) {
+    fallbackStyleElement = document.createElement("style");
+    fallbackStyleElement.id = "chinese-find-styles";
+    (document.head ?? document.documentElement).appendChild(
+      fallbackStyleElement,
+    );
   }
+  fallbackStyleElement.textContent = currentRulesText;
 }
 
 /** Removes all extension styles from the page (document and DOM). */
