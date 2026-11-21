@@ -1,4 +1,2 @@
-onlyBuiltDependencies:
-  - esbuild
-  - sharp
-  - spawn-sync
+allowBuilds:
+  esbuild: true
