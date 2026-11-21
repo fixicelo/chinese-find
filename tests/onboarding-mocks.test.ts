@@ -40,11 +40,14 @@ describe("the guide's side panel mock", () => {
     );
     expect(query?.value).toBe("線");
 
-    const marked = [...(host.shadowRoot?.querySelectorAll("mark") ?? [])].map(
-      (mark) => mark.textContent,
+    const perRow = [...(host.shadowRoot?.querySelectorAll("li") ?? [])].map(
+      (row) =>
+        [...row.querySelectorAll("mark")].map((mark) => mark.textContent),
     );
-    // 線 is the query; 綫 and 线 are the forms it also finds.
-    expect(new Set(marked)).toEqual(new Set(["線", "綫", "线"]));
+    // 線 is the query; 綫 and 线 are the forms it also finds. The third row is
+    // about all three at once, so all three are marked — marking only the 线 it
+    // is listed under left the other two bare.
+    expect(perRow).toEqual([["線"], ["綫"], ["線", "綫", "线"]]);
   });
 });
 

@@ -164,10 +164,10 @@ const historyMock = document.querySelector<HTMLElement>("[data-history-mock]");
 if (historyMock) mountHistoryMock(historyMock);
 
 const popupHost = document.querySelector<HTMLElement>("[data-popup-mock]");
-const popupArticle = document.querySelector<HTMLElement>(".mock-article");
+const popupPage = popupHost?.closest<HTMLElement>(".browser-view") ?? null;
 const popupFrame = popupHost?.closest<HTMLElement>(".browser-mock") ?? null;
 const demo =
-  popupHost && popupArticle ? mountPopupDemo(popupHost, popupArticle) : null;
+  popupHost && popupPage ? mountPopupDemo(popupHost, popupPage) : null;
 let demoStarted = false;
 
 const observer = new IntersectionObserver(

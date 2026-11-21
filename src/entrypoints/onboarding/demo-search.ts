@@ -4,7 +4,7 @@
  * Step 3 mounts the *real* popup — its markup and stylesheet are imported
  * straight from the popup entrypoint and rendered into a shadow root — and
  * makes it genuinely work: typing runs the extension's own variant matching
- * over the demo article, coloured with the user's saved settings. Nothing here
+ * over the demo page, coloured with the user's saved settings. Nothing here
  * imitates the UI; the only thing this module supplies is the page to search.
  */
 
@@ -52,7 +52,7 @@ const HOST_STYLES = `
 }
 `;
 
-/** One searchable run of text in the demo article. */
+/** One searchable run of text in the demo page. */
 interface Block {
   el: HTMLElement;
   text: string;
@@ -117,9 +117,19 @@ const POPUP_MOUNT: MountEntryOptions = {
   extraStyles: HOST_STYLES,
 };
 
+/**
+ * The mocked page's text blocks, in reading order.
+ *
+ * The whole page is searched, not just the demo article: its first paragraph is
+ * the guide's instruction, which sits inside the window as page copy, and the
+ * real search finds buttons' labels too. Anything less would leave a 線 in the
+ * page unhighlighted while the one beside it lights up.
+ */
+const PAGE_BLOCK_SELECTOR = "h3, p, button";
+
 export function mountPopupDemo(
   host: HTMLElement,
-  article: HTMLElement,
+  page: HTMLElement,
 ): PopupDemo | null {
   const shadow = mountEntryUi(host, POPUP_MOUNT);
   if (shadow) {
@@ -130,9 +140,7 @@ export function mountPopupDemo(
     shadow.querySelector(".actions-grid")?.remove();
   }
 
-  const titleEl = article.querySelector<HTMLElement>(".mock-article-title");
-  const bodyEl = article.querySelector<HTMLElement>(".mock-article-body");
-  if (!shadow || !titleEl || !bodyEl) return null;
+  if (!shadow) return null;
 
   const query = shadow.getElementById("popup-query") as HTMLInputElement | null;
   const clear = shadow.getElementById("popup-clear");
@@ -140,14 +148,11 @@ export function mountPopupDemo(
   const hint = shadow.querySelector<HTMLElement>(".popup-hint");
   if (!query || !clear || !counter) return null;
 
-  // The demo article is the "page" this popup searches.
-  const blocks: Block[] = [
-    { el: titleEl, text: titleEl.textContent ?? "" },
-    ...Array.from(bodyEl.querySelectorAll<HTMLElement>("p")).map((el) => ({
-      el,
-      text: el.textContent ?? "",
-    })),
-  ];
+  // The mocked page is what this popup searches.
+  const blocks: Block[] = Array.from(
+    page.querySelectorAll<HTMLElement>(PAGE_BLOCK_SELECTOR),
+  ).map((el) => ({ el, text: el.textContent ?? "" }));
+  if (blocks.length === 0) return null;
 
   let settings: UserSettings | null = null;
   let settingsRequest: Promise<UserSettings> | null = null;
@@ -231,7 +236,7 @@ export function mountPopupDemo(
       block.el.replaceChildren(fragment);
     });
 
-    marks = Array.from(article.querySelectorAll<HTMLElement>("mark.hit"));
+    marks = Array.from(page.querySelectorAll<HTMLElement>("mark.hit"));
   };
 
   const updateStatus = (): void => {
@@ -382,7 +387,7 @@ export function mountPopupDemo(
   });
 
   // Clicking a result makes it the current one, like a real find bar.
-  article.addEventListener("click", (event) => {
+  page.addEventListener("click", (event) => {
     const mark = (event.target as HTMLElement).closest<HTMLElement>("mark.hit");
     if (!mark) return;
     current = Number(mark.dataset.index);
