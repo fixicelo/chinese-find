@@ -21,6 +21,7 @@ import {
   ensureSearchMap,
   searchNormalization,
 } from "../../shared/converter-logic";
+import type { SnippetHighlight } from "../../types/messaging";
 import { getShadowRootOf } from "./shadow-dom";
 
 /**
@@ -55,6 +56,12 @@ export type SearchMatch = {
   term: number;
   /** Nearby original text used by preview UIs such as the side panel. */
   snippet: string;
+  /**
+   * Every match of the same term inside {@link snippet}, as offsets into it.
+   * The row this snippet belongs to is only one of them; preview UIs paint all
+   * of them so a snippet shows the written forms the search found.
+   */
+  highlights: SnippetHighlight[];
 };
 
 /** How long the search may hog the main thread before yielding. */
@@ -603,6 +610,44 @@ function searchBlockWithKeywords(
   }
 }
 
+/**
+ * The hits of one term that fall inside a snippet window, rewritten as offsets
+ * into that snippet.
+ *
+ * The lists in `byTerm` are in document order, so a binary search skips every
+ * hit that ends before the window instead of walking a long block from the
+ * beginning for each of its matches.
+ */
+function snippetHighlightsFor(
+  byTerm: Map<number, BlockHit[]>,
+  term: number,
+  start: number,
+  end: number,
+): SnippetHighlight[] {
+  const highlights: SnippetHighlight[] = [];
+  const list = byTerm.get(term);
+  if (list === undefined) return highlights;
+
+  let low = 0;
+  let high = list.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    const hit = list[mid];
+    if (hit !== undefined && hit.end <= start) low = mid + 1;
+    else high = mid;
+  }
+
+  for (let i = low; i < list.length; i += 1) {
+    const hit = list[i];
+    if (hit === undefined || hit.start >= end) break;
+    // A hit that straddles the window edge is not part of the snippet.
+    if (hit.end <= end) {
+      highlights.push({ start: hit.start - start, end: hit.end - start });
+    }
+  }
+  return highlights;
+}
+
 // ============================================================================
 // Public API
 // ============================================================================
@@ -699,6 +744,13 @@ export async function performSearch(
     // Document order within the block, regardless of which term matched.
     hits.sort((a, b) => a.start - b.start || a.end - b.end || a.term - b.term);
 
+    const hitsByTerm = new Map<number, BlockHit[]>();
+    for (const hit of hits) {
+      const list = hitsByTerm.get(hit.term);
+      if (list === undefined) hitsByTerm.set(hit.term, [hit]);
+      else list.push(hit);
+    }
+
     for (const hit of hits) {
       if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) break;
       candidateHitCount++;
@@ -711,6 +763,12 @@ export async function performSearch(
           range,
           term: hit.term,
           snippet: block.text.slice(snippetStart, snippetEnd),
+          highlights: snippetHighlightsFor(
+            hitsByTerm,
+            hit.term,
+            snippetStart,
+            snippetEnd,
+          ),
         });
         if (matches.length >= MAX_MATCHES) break;
       }

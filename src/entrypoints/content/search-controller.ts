@@ -311,6 +311,7 @@ export function getSearchResults(
       snippet: match.snippet,
       text: match.range.toString(),
       term: match.term,
+      highlights: match.highlights,
       color:
         behavior.matchHighlightColors[
           match.term % behavior.matchHighlightColors.length

@@ -14,6 +14,21 @@ export enum Target {
 }
 
 /**
+ * A run of a result's snippet that the search matched, as UTF-16 offsets into
+ * {@link SearchResultItem.snippet}.
+ *
+ * A snippet is a window around one hit, so it can hold the same word in other
+ * written forms — 線, 綫 and 线 all answer the query 線. Preview UIs paint every
+ * one of them, the way the page highlights them: marking only the hit this row
+ * is about leaves the other forms bare, which reads as if the search had missed
+ * them.
+ */
+export type SnippetHighlight = {
+  start: number;
+  end: number;
+};
+
+/**
  * One search result, as the content script sends it to preview UIs like the
  * side panel. The colour travels with the result because the content script
  * owns the palette.
@@ -23,6 +38,8 @@ export type SearchResultItem = {
   snippet: string;
   text: string;
   term: number;
+  /** Matched runs inside {@link snippet}, in document order. */
+  highlights: SnippetHighlight[];
   /** Background for this result's mark. */
   color: string;
   /**

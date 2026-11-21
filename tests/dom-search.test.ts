@@ -324,3 +324,49 @@ describe("multi-term search", () => {
     expect(matches.every((m) => m.term === 0)).toBe(true);
   });
 });
+
+describe("snippet highlights", () => {
+  /** The text each highlight covers, for one match. */
+  const highlighted = (match: SearchMatch): string[] =>
+    match.highlights.map((h) => match.snippet.slice(h.start, h.end));
+
+  it("covers every written form of the term in the snippet", async () => {
+    document.body.innerHTML = "<p>線和綫是同一個字。</p>";
+    const matches = await search("線");
+    expect(texts(matches)).toEqual(["線", "綫"]);
+    // Each row's snippet window holds both forms, so both are reported — a row
+    // that marked only its own hit would leave the other form bare.
+    for (const match of matches) expect(highlighted(match)).toEqual(["線", "綫"]);
+  });
+
+  it("carries the offsets into the snippet, not the block", async () => {
+    document.body.innerHTML = "<p>一二三線四五線六七八九十</p>";
+    const [first] = await search("線");
+    expect(first).toBeDefined();
+    if (first === undefined) return;
+    const [highlight] = first.highlights;
+    expect(highlight).toBeDefined();
+    if (highlight === undefined) return;
+    expect(first.snippet.slice(highlight.start, highlight.end)).toBe("線");
+    expect(highlight.start).toBe(first.snippet.indexOf("線"));
+  });
+
+  it("leaves other terms' matches out of a row's highlights", async () => {
+    document.body.innerHTML = "<p>音樂與電影</p>";
+    const matches = await search(["音樂", "電影"]);
+    expect(matches.map((m) => m.term)).toEqual([0, 1]);
+    for (const match of matches) {
+      expect(highlighted(match)).toEqual([match.range.toString()]);
+    }
+  });
+
+  it("ignores matches beyond the snippet window", async () => {
+    const filler = "字".repeat(40);
+    document.body.innerHTML = `<p>線${filler}線</p>`;
+    const matches = await search("線");
+    // The hits are further apart than a snippet reaches either way, so each
+    // window holds only the hit it was built around.
+    expect(matches.length).toBe(2);
+    for (const match of matches) expect(highlighted(match)).toEqual(["線"]);
+  });
+});

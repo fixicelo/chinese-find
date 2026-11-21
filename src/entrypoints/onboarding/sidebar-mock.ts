@@ -7,7 +7,10 @@
  */
 
 import { colorSettingInk, colorSettingToRgba, DEFAULT_SETTINGS } from "../../shared/settings-logic";
-import type { SearchResultItem } from "../../types/messaging";
+import type {
+  SearchResultItem,
+  SnippetHighlight,
+} from "../../types/messaging";
 import sidebarCss from "../sidepanel/style.css?inline";
 import sidebarHtml from "../sidepanel/index.html?raw";
 import { createResultItem } from "../sidepanel/result-item";
@@ -28,19 +31,49 @@ const TERM_INK = colorSettingInk(TERM);
 /**
  * One search, shown as the three written forms of the same word: the query is
  * 線, and the list also holds 綫 and 线.
+ *
+ * `matches` is what the search reports for each row: every run of the snippet
+ * that answers the query. The third row is a sentence about all three forms, so
+ * all three are highlighted — marking only the 线 it is listed under would leave
+ * the two it is talking about bare.
  */
-const SAMPLE_SNIPPETS: Array<{ snippet: string; text: string }> = [
-  { snippet: "沿著海岸線往北走，就會看到那座燈塔。", text: "線" },
-  { snippet: "這條綫畫得特別直。", text: "綫" },
-  { snippet: "同一個字有「線」、「綫」與「线」三種寫法。", text: "线" },
+const SAMPLE_SNIPPETS: Array<{
+  snippet: string;
+  text: string;
+  matches: string[];
+}> = [
+  { snippet: "沿著海岸線往北走，就會看到那座燈塔。", text: "線", matches: ["線"] },
+  { snippet: "這條綫畫得特別直。", text: "綫", matches: ["綫"] },
+  {
+    snippet: "同一個字有「線」、「綫」與「线」三種寫法。",
+    text: "线",
+    matches: ["線", "綫", "线"],
+  },
 ];
 
+/** Every occurrence of `matches` in the snippet, as offsets into it. */
+function snippetHighlights(
+  snippet: string,
+  matches: readonly string[],
+): SnippetHighlight[] {
+  const ranges: SnippetHighlight[] = [];
+  for (const needle of matches) {
+    let at = snippet.indexOf(needle);
+    while (at !== -1) {
+      ranges.push({ start: at, end: at + needle.length });
+      at = snippet.indexOf(needle, at + needle.length);
+    }
+  }
+  return ranges.sort((a, b) => a.start - b.start);
+}
+
 const SAMPLE_RESULTS: SearchResultItem[] = SAMPLE_SNIPPETS.map(
-  ({ snippet, text }, index) => ({
+  ({ snippet, text, matches }, index) => ({
     index,
     snippet,
     text,
     term: 0,
+    highlights: snippetHighlights(snippet, matches),
     color: TERM_COLOR,
     ink: TERM_INK,
   }),
