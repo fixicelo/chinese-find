@@ -52,6 +52,7 @@ const recentContainer = document.getElementById("popup-recent");
 const recentList = document.getElementById("popup-recent-list");
 const recentClear = document.getElementById("popup-recent-clear");
 const hint = document.querySelector<HTMLElement>(".popup-hint");
+const undoConversionButton = document.getElementById("popup-convert-undo");
 
 const THEME_CACHE_KEY = "chineseFindTheme";
 
@@ -182,6 +183,10 @@ document.getElementById("popup-convert-trad")?.addEventListener("click", () => {
 
 document.getElementById("popup-convert-simp")?.addEventListener("click", () => {
   sendToContentScript({ type: "convert-page", target: "simplified" });
+});
+
+undoConversionButton?.addEventListener("click", () => {
+  sendToContentScript({ type: "undo-conversion" });
 });
 
 document
@@ -408,6 +413,11 @@ async function main(): Promise<void> {
           renderRecentSearches();
           input.select();
         }
+      } else if (msg.type === "conversion") {
+        undoConversionButton?.toggleAttribute(
+          "hidden",
+          msg.canUndo !== true,
+        );
       }
     });
 
@@ -420,6 +430,7 @@ async function main(): Promise<void> {
 
     sendToContentScript({ type: "get-state" });
     sendToContentScript({ type: "get-selection" });
+    sendToContentScript({ type: "get-conversion" });
   } catch {
     const support = describeUnsupportedPage(activeTabUrl);
     showWarningBanner(support.message, support.canReload);

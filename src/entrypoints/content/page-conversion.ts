@@ -53,6 +53,37 @@ function collectTextNodes(root: Node, out: Text[]): void {
 }
 
 /**
+ * Original text for every node the current page conversion touched. Holding
+ * the first value seen is what makes an undo possible after several
+ * conversions: converting Traditional → Simplified → Traditional still
+ * restores the page that existed before the first click.
+ */
+let conversionSnapshot: Map<Text, string> | null = null;
+
+/** Whether a conversion of this page can still be undone. */
+export function canUndoPageConversion(): boolean {
+  return conversionSnapshot !== null && conversionSnapshot.size > 0;
+}
+
+/**
+ * Restores every text node touched by {@link convertPage} to the value it had
+ * before the first conversion.
+ *
+ * @returns False when there is nothing to undo.
+ */
+export function undoPageConversion(): boolean {
+  if (conversionSnapshot === null || conversionSnapshot.size === 0) {
+    return false;
+  }
+
+  for (const [node, value] of conversionSnapshot) {
+    node.nodeValue = value;
+  }
+  conversionSnapshot = null;
+  return true;
+}
+
+/**
  * Converts all text nodes in the document body (including shadow trees) to
  * either Simplified or Traditional Chinese.
  *
@@ -80,9 +111,17 @@ export async function convertPage(
   const nodes: Text[] = [];
   collectTextNodes(document.body, nodes);
 
-  // Convert each node's value.
+  if (conversionSnapshot === null) {
+    conversionSnapshot = new Map();
+  }
+
+  // Convert each node's value, keeping the value it had before this page's
+  // first conversion so undo can put it back.
   for (const node of nodes) {
     if (node.nodeValue) {
+      if (conversionSnapshot.has(node) === false) {
+        conversionSnapshot.set(node, node.nodeValue);
+      }
       node.nodeValue = converter.convert(node.nodeValue);
     }
   }

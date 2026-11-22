@@ -1,5 +1,9 @@
 import { Menu, Target } from "~/types/messaging";
-import { convertPage } from "./page-conversion";
+import {
+  canUndoPageConversion,
+  convertPage,
+  undoPageConversion,
+} from "./page-conversion";
 import {
   applySearchKeyword,
   ensureSearchController,
@@ -23,6 +27,21 @@ async function convertPageAndRefresh(target: Target) {
   try {
     await convertPage(target);
     return await refreshSearch();
+  } finally {
+    resumeDomObserver();
+  }
+}
+
+/**
+ * Undoes the page conversion and refreshes an active search, again without
+ * letting the restoration's mutations trigger a duplicate observer search.
+ */
+async function undoPageConversionAndRefresh(): Promise<boolean> {
+  suspendDomObserver();
+  try {
+    const undone = undoPageConversion();
+    if (undone) await refreshSearch();
+    return undone;
   } finally {
     resumeDomObserver();
   }
@@ -167,6 +186,10 @@ export function registerMessaging(): void {
           }
           case "convert-page": {
             const result = await convertPageAndRefresh(msg.target);
+            port.postMessage({
+              type: "conversion",
+              canUndo: canUndoPageConversion(),
+            });
             if (getSearchState().keyword) {
               port.postMessage({
                 type: "search-result",
@@ -174,6 +197,22 @@ export function registerMessaging(): void {
                 ...result,
               });
             }
+            break;
+          }
+          case "undo-conversion": {
+            const undone = await undoPageConversionAndRefresh();
+            port.postMessage({
+              type: "conversion",
+              canUndo: canUndoPageConversion(),
+              undone,
+            });
+            break;
+          }
+          case "get-conversion": {
+            port.postMessage({
+              type: "conversion",
+              canUndo: canUndoPageConversion(),
+            });
             break;
           }
         }

@@ -161,6 +161,10 @@ body {
   margin-top: 10px;
 }
 
+#popup-convert-undo {
+  grid-column: 1 / -1;
+}
+
 .button {
   display: inline-flex;
   align-items: center;
