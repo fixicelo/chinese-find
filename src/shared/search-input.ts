@@ -24,6 +24,10 @@ export function createSearchInputController(
 ): SearchInputController {
   const { input, clearButton } = options;
   let userEdited = false;
+  // While an IME is composing, `input.value` holds the raw Latin keystrokes
+  // ("xian"), not the candidate the user is about to commit. Searching those
+  // fragments makes the counter flicker and can write pinyin into history.
+  let composing = false;
 
   const updateClear = () => {
     if (clearButton === undefined || clearButton === null) return;
@@ -36,6 +40,19 @@ export function createSearchInputController(
 
   const onInput = () => {
     userEdited = true;
+    updateClear();
+    if (composing) return;
+    options.onInput?.(input.value);
+    debouncedSearch();
+  };
+
+  const onCompositionStart = () => {
+    composing = true;
+    debouncedSearch.cancel();
+  };
+
+  const onCompositionEnd = () => {
+    composing = false;
     updateClear();
     options.onInput?.(input.value);
     debouncedSearch();
@@ -50,6 +67,11 @@ export function createSearchInputController(
   };
 
   const onKeydown = (event: KeyboardEvent) => {
+    // Enter is how a candidate is committed in most East Asian IMEs, so the
+    // keydown that commits a candidate must not also search/navigate. The
+    // keyCode check covers browsers that do not set `isComposing`.
+    if (event.isComposing || event.keyCode === 229) return;
+
     if (event.key === "Escape") {
       event.preventDefault();
       input.value = "";
@@ -76,6 +98,8 @@ export function createSearchInputController(
 
   input.addEventListener("input", onInput);
   input.addEventListener("keydown", onKeydown);
+  input.addEventListener("compositionstart", onCompositionStart);
+  input.addEventListener("compositionend", onCompositionEnd);
   if (clearButton !== undefined && clearButton !== null) {
     clearButton.addEventListener("click", onClearClick);
   }
@@ -97,6 +121,8 @@ export function createSearchInputController(
     destroy() {
       input.removeEventListener("input", onInput);
       input.removeEventListener("keydown", onKeydown);
+      input.removeEventListener("compositionstart", onCompositionStart);
+      input.removeEventListener("compositionend", onCompositionEnd);
       if (clearButton !== undefined && clearButton !== null) {
         clearButton.removeEventListener("click", onClearClick);
       }
