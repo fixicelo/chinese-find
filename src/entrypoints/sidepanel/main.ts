@@ -26,6 +26,8 @@ let currentKeyword = "";
 let hasMore = false;
 let loading = false;
 let pendingOffset: number | null = null;
+/** Loads the next batch when the "load more" row scrolls into view. */
+let loadMoreObserver: IntersectionObserver | null = null;
 /** True when the content script stopped at a result cap before the page end. */
 let capped = false;
 /** True when the query had more terms than the search limit. */
@@ -174,23 +176,36 @@ function renderItems(): void {
     );
   });
 
-  if (hasMore) {
+  loadMoreObserver?.disconnect();
+  loadMoreObserver = null;
+
+  if (hasMore && items.length > 0) {
+    const last = items[items.length - 1];
+    const nextOffset = last === undefined ? 0 : last.index + 1;
     const li = document.createElement("li");
     const button = document.createElement("button");
     button.type = "button";
     button.className = "result-item load-more";
     button.textContent = "載入更多";
-    button.addEventListener("click", () => {
-      const last = items[items.length - 1];
-      const lastIndex = last === undefined ? -1 : last.index;
-      requestBatch(lastIndex + 1);
-    });
+    button.addEventListener("click", () => requestBatch(nextOffset));
     li.appendChild(button);
     fragment.appendChild(li);
+
+    if (typeof IntersectionObserver !== "undefined") {
+      loadMoreObserver = new IntersectionObserver(
+        (entries) => {
+          if (!entries.some((entry) => entry.isIntersecting)) return;
+          loadMoreObserver?.disconnect();
+          loadMoreObserver = null;
+          requestBatch(nextOffset);
+        },
+        { rootMargin: "200px" },
+      );
+      loadMoreObserver.observe(button);
+    }
   }
 
   list.replaceChildren(fragment);
-  focusCurrentItem();
 }
 
 function handleMessage(msg: any): void {
