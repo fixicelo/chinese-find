@@ -38,7 +38,7 @@ let lastSearchCount = 0;
 let lastSearchCapped = false;
 /** True when the query had more terms than the search limit. */
 let lastTermLimitHit = false;
-/** Number of frames in the page; their text is outside the search scope. */
+/** Number of frames the search cannot reach (cross-origin or unloaded). */
 let lastFrameCount = 0;
 let historyTimer: number | undefined;
 let historyCandidate = "";
@@ -280,7 +280,7 @@ function updateHint(count: number): void {
     hint.textContent = `${prefix}Enter 下一個 · Shift+Enter 上一個 · Esc 清除`;
   } else if (count === 0) {
     const frameNote =
-      lastFrameCount > 0 ? " · 嵌入框（iframe）內容未搜尋" : "";
+      lastFrameCount > 0 ? " · 部分跨網域嵌入框未搜尋" : "";
     hint.textContent =
       limits.length > 0
         ? `${limits.join(" · ")} · 找不到結果${frameNote}`

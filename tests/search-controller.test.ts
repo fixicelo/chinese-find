@@ -105,13 +105,19 @@ describe("frame reporting", () => {
   it("counts the frames whose content is out of search scope", async () => {
     await ensureSearchController();
     const iframe = document.createElement("iframe");
-    const frame = document.createElement("frame");
-    document.body.append(iframe, frame);
+    const crossOrigin = document.createElement("iframe");
+    Object.defineProperty(crossOrigin, "contentDocument", {
+      configurable: true,
+      get: () => null,
+    });
+    document.body.append(iframe, crossOrigin);
     try {
-      expect(getSearchState().frameCount).toBe(2);
+      // The empty same-origin iframe is searchable; the cross-origin one is
+      // reported so a zero-result page can explain the gap.
+      expect(getSearchState().frameCount).toBe(1);
     } finally {
       iframe.remove();
-      frame.remove();
+      crossOrigin.remove();
     }
   });
 });

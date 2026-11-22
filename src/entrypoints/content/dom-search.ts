@@ -176,7 +176,21 @@ type CollectorState = {
   pendingBreak: boolean;
   prevText: Text | null;
   onShadowRoot: ((root: ShadowRoot) => void) | undefined;
+  /** Documents whose frames were already walked, to break reference cycles. */
+  visitedDocuments: WeakSet<Document>;
 };
+
+/** Returns the document of a same-origin iframe/frame, or null. */
+function frameDocumentOf(el: Element): Document | null {
+  if (el.tagName !== "IFRAME" && el.tagName !== "FRAME") return null;
+  try {
+    const doc = (el as HTMLIFrameElement).contentDocument;
+    if (!doc || !doc.body) return null;
+    return doc;
+  } catch {
+    return null;
+  }
+}
 
 function flushBlock(state: CollectorState): void {
   if (state.text.length > 0) {
@@ -191,7 +205,8 @@ async function walkRoot(
   state: CollectorState,
   isCancelled: () => boolean,
 ): Promise<boolean> {
-  const walker = document.createTreeWalker(
+  const ownerDocument = root.ownerDocument ?? document;
+  const walker = ownerDocument.createTreeWalker(
     root,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
     {
@@ -227,6 +242,17 @@ async function walkRoot(
         state.onShadowRoot?.(shadow);
         state.pendingBreak = true;
         const completed = await walkRoot(shadow, state, isCancelled);
+        if (completed === false) return false;
+        state.pendingBreak = true;
+      }
+
+      // Same-origin frames are part of the visible page: walk their bodies
+      // in document order. Cross-origin frames expose no contentDocument.
+      const frameDocument = frameDocumentOf(el);
+      if (frameDocument && !state.visitedDocuments.has(frameDocument)) {
+        state.visitedDocuments.add(frameDocument);
+        state.pendingBreak = true;
+        const completed = await walkRoot(frameDocument.body, state, isCancelled);
         if (completed === false) return false;
         state.pendingBreak = true;
       }
@@ -270,6 +296,9 @@ async function collectBlocks(
     pendingBreak: false,
     prevText: null,
     onShadowRoot,
+    visitedDocuments: new WeakSet<Document>([
+      root.ownerDocument ?? document,
+    ]),
   };
   const completed = await walkRoot(root, state, isCancelled);
   if (completed === false) return null;
@@ -461,7 +490,8 @@ function createBlockRange(
   try {
     const startSeg = findSegment(block.segments, start);
     const endSeg = findSegment(block.segments, end - 1);
-    const range = document.createRange();
+    const ownerDocument = startSeg.node.ownerDocument ?? document;
+    const range = ownerDocument.createRange();
     range.setStart(startSeg.node, start - startSeg.start);
     range.setEnd(endSeg.node, end - endSeg.start);
     return range;
@@ -500,13 +530,15 @@ function isFullyClipped(style: CSSStyleDeclaration): boolean {
 }
 
 function isCssHidden(container: Node): boolean {
+  const ownerDocument = container.ownerDocument ?? document;
+  const view = ownerDocument.defaultView ?? window;
   let el: Element | null =
     container.nodeType === Node.ELEMENT_NODE
       ? (container as Element)
       : container.parentElement;
   let nearest = true;
-  while (el && el !== document.documentElement) {
-    const style = window.getComputedStyle(el);
+  while (el && el !== ownerDocument.documentElement) {
+    const style = view.getComputedStyle(el);
     if (
       style.display === "none" ||
       parseFloat(style.opacity) === 0 ||
@@ -536,13 +568,15 @@ function getPaintedClippedRect(
   let right = rect.right;
   let bottom = rect.bottom;
 
+  const ownerDocument = containerNode.ownerDocument ?? document;
+  const view = ownerDocument.defaultView ?? window;
   let el: HTMLElement | null =
     containerNode.nodeType === Node.ELEMENT_NODE
       ? (containerNode as HTMLElement)
       : containerNode.parentElement;
 
-  while (el && el !== document.body && el !== document.documentElement) {
-    const style = window.getComputedStyle(el);
+  while (el && el !== ownerDocument.body && el !== ownerDocument.documentElement) {
+    const style = view.getComputedStyle(el);
     const clips =
       (style.overflow && style.overflow !== "visible") ||
       (style.overflowX && style.overflowX !== "visible") ||
@@ -566,10 +600,29 @@ function getPaintedClippedRect(
   return new DOMRect(left, top, right - left, bottom - top);
 }
 
+/**
+ * Returns true when the document itself is hidden because one of its host
+ * frames (and that frame's ancestors) is display:none / clipped away.
+ */
+function isInsideHiddenFrame(doc: Document): boolean {
+  let current = doc;
+  for (let depth = 0; depth < 20; depth++) {
+    const frame = current.defaultView?.frameElement;
+    if (!frame) return false;
+    if (isCssHidden(frame)) return true;
+    current = frame.ownerDocument;
+    if (current === document) return false;
+  }
+  return false;
+}
+
 function isRangePainted(range: Range): boolean {
   try {
     const container = range.commonAncestorContainer;
     if (isCssHidden(container)) return false;
+    if (container.ownerDocument !== document && isInsideHiddenFrame(container.ownerDocument ?? document)) {
+      return false;
+    }
 
     let sawRect = false;
     for (const rect of range.getClientRects()) {

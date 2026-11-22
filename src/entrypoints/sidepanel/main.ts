@@ -32,7 +32,7 @@ let loadMoreObserver: IntersectionObserver | null = null;
 let capped = false;
 /** True when the query had more terms than the search limit. */
 let termLimitHit = false;
-/** Number of frames in the page; their text is outside the search scope. */
+/** Number of frames the search cannot reach (cross-origin or unloaded). */
 let frameCount = 0;
 let searchInput: SearchInputController | null = null;
 let reconnectTimer: number | undefined;
@@ -149,7 +149,7 @@ function renderItems(): void {
   }
   if (totalCount === 0) {
     statusEl.textContent =
-      frameCount > 0 ? "找不到結果（嵌入框內容未搜尋）" : "找不到結果";
+      frameCount > 0 ? "找不到結果（部分跨網域嵌入框未搜尋）" : "找不到結果";
     return;
   }
 

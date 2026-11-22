@@ -37,7 +37,7 @@ The first install opens a short guide that walks through pinning the icon and ru
 - **PDF**: the browser's built-in PDF viewer does not let extensions read the page. Download the file or search the original web page instead.
 - **Browser-internal pages**: `chrome://`, `edge://`, the extension stores and similar pages are off limits.
 - **Local files**: `file://` pages need "Allow access to file URLs" enabled in the extension's settings.
-- **Embedded frames (iframes)**: only the top-level page is searched; text inside frames is out of scope, and the popup says so when a search finds nothing.
+- **Embedded frames (iframes)**: same-origin frames are searched too; cross-origin frames cannot be read by the extension, and the popup notes when some frames were skipped.
 
 ## Privacy
 

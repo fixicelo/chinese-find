@@ -407,3 +407,66 @@ describe("snippet highlights", () => {
     for (const match of matches) expect(highlighted(match)).toEqual(["線"]);
   });
 });
+
+describe("same-origin frames", () => {
+  /** jsdom gives each frame realm a Range without the layout stub. */
+  function patchFrameRangeRects(doc: Document): void {
+    const frameRange = (doc.defaultView as { Range?: typeof Range } | null)
+      ?.Range;
+    if (frameRange) {
+      frameRange.prototype.getClientRects = Range.prototype.getClientRects;
+    }
+  }
+
+  function addFrame(html: string): { frame: HTMLIFrameElement; doc: Document } {
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    if (!doc) throw new Error("jsdom did not expose the frame document");
+    patchFrameRangeRects(doc);
+    doc.body.innerHTML = html;
+    return { frame, doc };
+  }
+
+  it("finds text inside a same-origin iframe", async () => {
+    document.body.innerHTML = "<p>外層頁面</p>";
+    const { frame, doc } = addFrame("<p>內層的線索</p>");
+    const matches = await search("綫");
+    expect(texts(matches)).toEqual(["線"]);
+    expect(matches[0]?.range.startContainer.ownerDocument).toBe(doc);
+    expect(frame.contentDocument).toBe(doc);
+  });
+
+  it("walks nested same-origin frames in document order", async () => {
+    document.body.innerHTML = "<p>甲</p>";
+    const outer = addFrame("<p>乙</p>");
+    const inner = outer.doc.createElement("iframe");
+    outer.doc.body.appendChild(inner);
+    const innerDoc = inner.contentDocument;
+    if (!innerDoc) throw new Error("jsdom did not expose the nested frame");
+    patchFrameRangeRects(innerDoc);
+    innerDoc.body.innerHTML = "<p>丙</p>";
+    expect(texts(await search(["甲", "乙", "丙"]))).toEqual(["甲", "乙", "丙"]);
+  });
+
+  it("ignores text in a display:none frame", async () => {
+    const frame = document.createElement("iframe");
+    frame.style.display = "none";
+    document.body.appendChild(frame);
+    if (!frame.contentDocument) throw new Error("missing frame document");
+    patchFrameRangeRects(frame.contentDocument);
+    frame.contentDocument.body.innerHTML = "<p>隱藏的線索</p>";
+    expect(await search("線索")).toEqual([]);
+  });
+
+  it("does not walk frames the page cannot access", async () => {
+    document.body.innerHTML = "<p>外層</p>";
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    Object.defineProperty(frame, "contentDocument", {
+      configurable: true,
+      get: () => null,
+    });
+    expect(texts(await search("外層"))).toEqual(["外層"]);
+  });
+});

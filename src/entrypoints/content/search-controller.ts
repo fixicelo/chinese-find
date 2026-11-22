@@ -25,6 +25,7 @@ import {
   type SearchOptions,
   type SearchStats,
 } from "./dom-search";
+import * as frameHighlight from "./frame-highlighting";
 import * as highlight from "./highlighting";
 import {
   hideResultHud,
@@ -46,6 +47,8 @@ let searchGeneration = 0;
 let lastSearchCapped = false;
 /** Set when the query had more distinct terms than MAX_TERMS. */
 let lastTermLimitHit = false;
+/** Full settings, kept for regenerating frame highlight styles. */
+let currentSettings: UserSettings = DEFAULT_SETTINGS;
 
 /** Maximum snippets sent to preview UIs such as the side panel. */
 const MAX_PREVIEW_BATCH = 200;
@@ -81,6 +84,7 @@ function searchOptions(): SearchOptions {
  * @returns true when a field affecting match results changed.
  */
 function applyBehaviorSettings(settings: UserSettings): boolean {
+  currentSettings = settings;
   const affectsResults =
     behavior.matchVariants !== settings.matchVariants ||
     behavior.matchCase !== settings.matchCase ||
@@ -99,6 +103,45 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
   behavior.currentHighlightColor = colorSettingToRgba(settings.currentHighlight);
   behavior.currentHighlightInk = colorSettingInk(settings.currentHighlight);
   return affectsResults;
+}
+
+/**
+ * Paints the current matches. Ranges from same-origin frames belong to a
+ * different document with its own `CSS.highlights` registry, so they go to
+ * the frame layer instead of the top-document highlighter.
+ */
+function renderHighlightViews(): void {
+  const topMatches: SearchMatch[] = [];
+  let topCurrentIndex = -1;
+  const frames = new Map<Document, frameHighlight.FrameHighlightState>();
+
+  matches.forEach((match, index) => {
+    const doc = match.range.startContainer.ownerDocument ?? document;
+    if (doc === document) {
+      if (index === currentIndex) topCurrentIndex = topMatches.length;
+      topMatches.push(match);
+      return;
+    }
+    let state = frames.get(doc);
+    if (!state) {
+      state = { matches: [], currentIndex: -1 };
+      frames.set(doc, state);
+    }
+    if (index === currentIndex) state.currentIndex = state.matches.length;
+    state.matches.push(match);
+  });
+
+  highlight.renderHighlights(highlightContainer, topMatches, topCurrentIndex);
+  frameHighlight.renderFrameHighlights(frames, currentSettings);
+}
+
+/** Clears top-document and frame highlights and resets the match state. */
+function clearHighlightViews(): void {
+  highlight.clearAllHighlights(highlightContainer, () => {
+    matches = [];
+    currentIndex = -1;
+  });
+  frameHighlight.clearFrameHighlights();
 }
 
 let domObserver: MutationObserver | null = null;
@@ -158,7 +201,7 @@ async function initSearchController(): Promise<void> {
     if (affectsResults && currentKeyword) {
       void runSearch(true);
     } else {
-      highlight.renderHighlights(highlightContainer, matches, currentIndex);
+      renderHighlightViews();
       updateHud();
     }
   });
@@ -271,12 +314,29 @@ export function navigateMatches(
 }
 
 /**
- * Number of frame elements in the top document. The UI reports this so a
- * search that returns nothing can explain that iframe content is out of
- * scope instead of implying the whole page was searched.
+ * Number of frames whose content the search cannot reach: cross-origin
+ * frames (no `contentDocument`) and frames that have not loaded yet.
+ * Same-origin frames are walked by the search and are not counted.
  */
 function countFrames(): number {
-  return document.querySelectorAll("iframe, frame").length;
+  let count = 0;
+  const visit = (doc: Document): void => {
+    for (const el of Array.from(doc.querySelectorAll("iframe, frame"))) {
+      let child: Document | null = null;
+      try {
+        child = (el as HTMLIFrameElement).contentDocument;
+      } catch {
+        child = null;
+      }
+      if (!child?.body) {
+        count++;
+        continue;
+      }
+      visit(child);
+    }
+  };
+  visit(document);
+  return count;
 }
 
 /**
@@ -381,10 +441,7 @@ export function clearSearch(): void {
   pendingHiddenRefresh = false;
   lastSearchCapped = false;
   lastTermLimitHit = false;
-  highlight.clearAllHighlights(highlightContainer, () => {
-    matches = [];
-    currentIndex = -1;
-  });
+  clearHighlightViews();
   stopDomObserver();
   hideResultHud();
   notifySearchState();
@@ -448,10 +505,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
     searchGeneration++;
     lastSearchCapped = false;
     lastTermLimitHit = false;
-    highlight.clearAllHighlights(highlightContainer, () => {
-      matches = [];
-      currentIndex = -1;
-    });
+    clearHighlightViews();
     stopDomObserver();
     hideResultHud();
     notifySearchState();
@@ -507,17 +561,14 @@ async function runSearch(isAutomatic = false): Promise<void> {
         newIndex = oldCurrentIndex;
       }
       currentIndex = newIndex !== -1 ? newIndex : 0;
-      highlight.renderHighlights(highlightContainer, matches, currentIndex);
+      renderHighlightViews();
       updateHud();
     } else {
       navigate(0);
     }
     startDomObserver();
   } else {
-    highlight.clearAllHighlights(highlightContainer, () => {
-      matches = [];
-      currentIndex = -1;
-    });
+    clearHighlightViews();
     stopDomObserver();
     hideResultHud();
     notifySearchState();
@@ -552,23 +603,90 @@ function isIgnoredMutation(mutation: MutationRecord): boolean {
   return false;
 }
 
-function initDomObserver(): void {
-  domObserver = new MutationObserver((mutations) => {
-    if (observerSuspendedCount > 0) return;
+function handleMutations(mutations: MutationRecord[]): void {
+  if (observerSuspendedCount > 0) return;
 
-    for (const mutation of mutations) {
-      if (isIgnoredMutation(mutation)) {
-        continue;
+  for (const mutation of mutations) {
+    if (isIgnoredMutation(mutation)) {
+      continue;
+    }
+    if (
+      mutation.type === "childList" ||
+      mutation.type === "characterData"
+    ) {
+      debouncedObserverSearch();
+      return;
+    }
+  }
+}
+
+function initDomObserver(): void {
+  domObserver = new MutationObserver(handleMutations);
+}
+
+/** Per-document observers: a frame's nodes are not covered by the top one. */
+const frameObservers = new Map<Document, MutationObserver>();
+/** Frames already given a load listener, and the listeners to remove. */
+const observedFrames = new Set<HTMLIFrameElement>();
+const frameLoadCleanups: Array<() => void> = [];
+
+function observerFor(doc: Document): MutationObserver | null {
+  if (doc === document) return domObserver;
+  const win = doc.defaultView;
+  if (!win) return null;
+  let observer = frameObservers.get(doc);
+  if (!observer) {
+    observer = new win.MutationObserver(handleMutations);
+    frameObservers.set(doc, observer);
+  }
+  return observer;
+}
+
+function observeBody(doc: Document): void {
+  if (!doc.body) return;
+  observerFor(doc)?.observe(doc.body, {
+    childList: true,
+    characterData: true,
+    subtree: true,
+  });
+}
+
+/**
+ * Subscribes to same-origin frames that are currently part of the page.
+ * Iframe content changes do not bubble to the top document, so each frame
+ * body (and shadow roots found there) needs its own observer. A load
+ * listener catches frames that navigate and replace their document.
+ */
+function observeFrameDocuments(): void {
+  const visit = (doc: Document): void => {
+    for (const el of Array.from(doc.querySelectorAll("iframe, frame"))) {
+      let child: Document | null = null;
+      try {
+        child = (el as HTMLIFrameElement).contentDocument;
+      } catch {
+        child = null;
       }
-      if (
-        mutation.type === "childList" ||
-        mutation.type === "characterData"
-      ) {
-        debouncedObserverSearch();
-        return;
+      if (!child?.body) continue;
+      observeBody(child);
+      visit(child);
+
+      const frame = el as HTMLIFrameElement;
+      if (!observedFrames.has(frame)) {
+        observedFrames.add(frame);
+        const win = child.defaultView;
+        if (win) {
+          const onLoad = () => {
+            if (!currentKeyword) return;
+            observeFrameDocuments();
+            debouncedObserverSearch();
+          };
+          win.addEventListener("load", onLoad);
+          frameLoadCleanups.push(() => win.removeEventListener("load", onLoad));
+        }
       }
     }
-  });
+  };
+  visit(document);
 }
 
 function startDomObserver(): void {
@@ -579,6 +697,7 @@ function startDomObserver(): void {
       subtree: true,
     });
   }
+  observeFrameDocuments();
 }
 
 /**
@@ -587,7 +706,7 @@ function startDomObserver(): void {
  * Re-observing the same root is a cheap no-op (options are replaced).
  */
 function observeShadowRoot(root: ShadowRoot): void {
-  domObserver?.observe(root, {
+  observerFor(root.ownerDocument ?? document)?.observe(root, {
     childList: true,
     characterData: true,
     subtree: true,
@@ -596,6 +715,11 @@ function observeShadowRoot(root: ShadowRoot): void {
 
 function stopDomObserver(): void {
   domObserver?.disconnect();
+  for (const observer of frameObservers.values()) observer.disconnect();
+  frameObservers.clear();
+  for (const cleanup of frameLoadCleanups) cleanup();
+  frameLoadCleanups.length = 0;
+  observedFrames.clear();
 }
 
 // ============================================================================
@@ -606,7 +730,7 @@ function stopDomObserver(): void {
 function parentOf(el: Element): HTMLElement | null {
   if (el.parentElement) return el.parentElement;
   const root = el.getRootNode();
-  return root instanceof ShadowRoot ? (root.host as HTMLElement) : null;
+  return root && "host" in root ? ((root as ShadowRoot).host as HTMLElement) : null;
 }
 
 /**
@@ -618,14 +742,15 @@ function parentOf(el: Element): HTMLElement | null {
  * Only user-scrollable containers (`overflow: auto|scroll`) are adjusted,
  * then the window scroller centers the match vertically.
  */
-function scrollRangeIntoView(range: Range): void {
+function scrollRangeWithin(range: Range, doc: Document): void {
+  const win = doc.defaultView ?? window;
   let el =
     range.startContainer.nodeType === Node.ELEMENT_NODE
       ? (range.startContainer as HTMLElement)
       : range.startContainer.parentElement;
 
-  while (el && el !== document.body && el !== document.documentElement) {
-    const style = window.getComputedStyle(el);
+  while (el && el !== doc.body && el !== doc.documentElement) {
+    const style = win.getComputedStyle(el);
     const scrollableY =
       (style.overflowY === "auto" || style.overflowY === "scroll") &&
       el.scrollHeight > el.clientHeight;
@@ -659,29 +784,52 @@ function scrollRangeIntoView(range: Range): void {
   }
 
   const rect = range.getBoundingClientRect();
-  const top =
-    window.scrollY + rect.top - (window.innerHeight - rect.height) / 2;
-  let left = window.scrollX;
+  const top = win.scrollY + rect.top - (win.innerHeight - rect.height) / 2;
+  let left = win.scrollX;
   if (rect.left < 0) {
-    left = window.scrollX + rect.left - 16;
-  } else if (rect.right > window.innerWidth) {
-    left = window.scrollX + rect.right - window.innerWidth + 16;
+    left = win.scrollX + rect.left - 16;
+  } else if (rect.right > win.innerWidth) {
+    left = win.scrollX + rect.right - win.innerWidth + 16;
   }
-  window.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
+  win.scrollTo({ top: Math.max(0, top), left: Math.max(0, left) });
+}
+
+/**
+ * Scrolls a range into view. Frame ranges scroll inside their own document
+ * first (its scrollbars are separate), then the host frame is brought into
+ * the top viewport.
+ */
+function scrollRangeIntoView(range: Range): void {
+  const doc = range.startContainer.ownerDocument ?? document;
+  scrollRangeWithin(range, doc);
+  if (doc === document) return;
+  const frame = doc.defaultView?.frameElement;
+  if (frame) {
+    try {
+      frame.scrollIntoView({ block: "center", inline: "nearest" });
+    } catch {
+      /* Frame may have navigated away. */
+    }
+  }
 }
 
 function goToIndex(index: number, pulse: boolean): void {
   if (matches.length === 0) return;
 
   currentIndex = ((index % matches.length) + matches.length) % matches.length;
-  highlight.renderHighlights(highlightContainer, matches, currentIndex);
+  renderHighlightViews();
   updateHud();
 
   const current = matches[currentIndex]?.range;
   if (current === undefined) return;
 
   // Skip scrolling entirely when the match is already fully visible.
-  if (highlight.isRangeFullyVisible(current) === false) {
+  // Frame matches always scroll: the top document's viewport check cannot
+  // tell whether the frame's own viewport is on screen.
+  if (
+    (current.startContainer.ownerDocument ?? document) !== document ||
+    highlight.isRangeFullyVisible(current) === false
+  ) {
     try {
       scrollRangeIntoView(current);
     } catch {

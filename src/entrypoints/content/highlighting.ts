@@ -115,7 +115,7 @@ let currentRulesText = buildHighlightRules(DEFAULT_SETTINGS);
  * pulse, with the user's colors baked in. No CSS custom properties, so
  * nothing needs to be set on any element for colors to apply.
  */
-function buildHighlightRules(settings: UserSettings): string {
+export function buildHighlightRules(settings: UserSettings): string {
   const termColors = settings.matchHighlights.map(colorSettingToRgba);
   const currentColor = colorSettingToRgba(settings.currentHighlight);
   // An opaque highlight covers the page, so the text color is ours to pick;
