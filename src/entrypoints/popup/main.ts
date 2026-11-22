@@ -38,6 +38,8 @@ let lastSearchCount = 0;
 let lastSearchCapped = false;
 /** True when the query had more terms than the search limit. */
 let lastTermLimitHit = false;
+/** Number of frames in the page; their text is outside the search scope. */
+let lastFrameCount = 0;
 let historyTimer: number | undefined;
 let historyCandidate = "";
 
@@ -260,6 +262,7 @@ function handleSearch(addToHistory: boolean): void {
     lastSearchedKeyword = "";
     lastSearchCapped = false;
     lastTermLimitHit = false;
+    lastFrameCount = 0;
     sendToContentScript({ type: "search", query: "" });
     hideCounter();
     void refreshRecentSearches();
@@ -276,10 +279,12 @@ function updateHint(count: number): void {
   if (count > 0) {
     hint.textContent = `${prefix}Enter 下一個 · Shift+Enter 上一個 · Esc 清除`;
   } else if (count === 0) {
+    const frameNote =
+      lastFrameCount > 0 ? " · 嵌入框（iframe）內容未搜尋" : "";
     hint.textContent =
       limits.length > 0
-        ? `${limits.join(" · ")} · 找不到結果`
-        : "找不到結果 · 可嘗試其他關鍵字";
+        ? `${limits.join(" · ")} · 找不到結果${frameNote}`
+        : `找不到結果${frameNote} · 可嘗試其他關鍵字`;
   } else {
     hint.textContent = "空格分隔多詞 · Enter 搜尋 · F3 下一個";
   }
@@ -397,6 +402,7 @@ async function main(): Promise<void> {
         // popup can open before the search finishes and still catch up.
         lastSearchCapped = msg.capped === true;
         lastTermLimitHit = msg.termLimitHit === true;
+        lastFrameCount = Number(msg.frameCount) || 0;
         if (typeof msg.keyword === "string" && msg.keyword !== lastSearchedKeyword) {
           if (msg.keyword) {
             searchInput?.syncQuery(msg.keyword, true);

@@ -272,6 +272,15 @@ export function navigateMatches(
 }
 
 /**
+ * Number of frame elements in the top document. The UI reports this so a
+ * search that returns nothing can explain that iframe content is out of
+ * scope instead of implying the whole page was searched.
+ */
+function countFrames(): number {
+  return document.querySelectorAll("iframe, frame").length;
+}
+
+/**
  * Returns the current search state for the popup to restore on open.
  */
 export function getSearchState(): {
@@ -280,6 +289,7 @@ export function getSearchState(): {
   index: number;
   capped: boolean;
   termLimitHit: boolean;
+  frameCount: number;
 } {
   return {
     keyword: currentKeyword,
@@ -287,6 +297,7 @@ export function getSearchState(): {
     index: currentIndex,
     capped: lastSearchCapped,
     termLimitHit: lastTermLimitHit,
+    frameCount: countFrames(),
   };
 }
 
@@ -336,6 +347,7 @@ export function getSearchResults(
     truncated: end < matches.length,
     capped: lastSearchCapped,
     termLimitHit: lastTermLimitHit,
+    frameCount: countFrames(),
   };
 }
 

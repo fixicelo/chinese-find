@@ -30,6 +30,8 @@ let pendingOffset: number | null = null;
 let capped = false;
 /** True when the query had more terms than the search limit. */
 let termLimitHit = false;
+/** Number of frames in the page; their text is outside the search scope. */
+let frameCount = 0;
 let searchInput: SearchInputController | null = null;
 let reconnectTimer: number | undefined;
 let reconnectAttempts = 0;
@@ -144,7 +146,8 @@ function renderItems(): void {
     return;
   }
   if (totalCount === 0) {
-    statusEl.textContent = "找不到結果";
+    statusEl.textContent =
+      frameCount > 0 ? "找不到結果（嵌入框內容未搜尋）" : "找不到結果";
     return;
   }
 
@@ -204,6 +207,7 @@ function handleMessage(msg: any): void {
     currentIndex = Number(msg.index);
     capped = msg.capped === true;
     termLimitHit = msg.termLimitHit === true;
+    frameCount = Number(msg.frameCount) || 0;
 
     searchInput?.syncQuery(keyword);
 
@@ -231,6 +235,7 @@ function handleMessage(msg: any): void {
     currentIndex = payload.index;
     capped = payload.capped === true;
     termLimitHit = payload.termLimitHit === true;
+    frameCount = Number(payload.frameCount) || 0;
     searchInput?.syncQuery(payload.keyword);
     for (const item of payload.items) {
       loadedItems.set(item.index, item);
@@ -278,6 +283,7 @@ function handleMessage(msg: any): void {
     currentIndex = Number(msg.index);
     capped = msg.capped === true;
     termLimitHit = msg.termLimitHit === true;
+    frameCount = Number(msg.frameCount) || 0;
     loadedItems.clear();
     hasMore = false;
     loading = false;
@@ -325,6 +331,7 @@ async function connectToActiveTab(): Promise<void> {
   totalCount = 0;
   currentIndex = -1;
   currentKeyword = "";
+  frameCount = 0;
   hasMore = false;
   loading = false;
   pendingOffset = null;

@@ -60,4 +60,6 @@ export type SearchResultsPayload = {
   capped: boolean;
   /** True when the query had more terms than the search limit. */
   termLimitHit: boolean;
+  /** Number of iframe/frame elements in the searched document. */
+  frameCount: number;
 };

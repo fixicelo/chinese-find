@@ -95,7 +95,23 @@ describe("search cancellation", () => {
       index: -1,
       capped: false,
       termLimitHit: false,
+      frameCount: 0,
     });
     expect(mocks.renderHighlights).not.toHaveBeenCalled();
+  });
+});
+
+describe("frame reporting", () => {
+  it("counts the frames whose content is out of search scope", async () => {
+    await ensureSearchController();
+    const iframe = document.createElement("iframe");
+    const frame = document.createElement("frame");
+    document.body.append(iframe, frame);
+    try {
+      expect(getSearchState().frameCount).toBe(2);
+    } finally {
+      iframe.remove();
+      frame.remove();
+    }
   });
 });
