@@ -302,6 +302,20 @@ type Searchable = {
 };
 
 /**
+ * Maps full-width ASCII (Ａ-Ｚ, ０-９, punctuation) and the ideographic space
+ * to their half-width forms, so a page typeset with full-width Latin still
+ * answers a half-width query and vice versa.
+ */
+function normalizeWidth(char: string): string {
+  const code = char.charCodeAt(0);
+  if (code === 0x3000) return " ";
+  if (code >= 0xff01 && code <= 0xff5e) {
+    return String.fromCharCode(code - 0xfee0);
+  }
+  return char;
+}
+
+/**
  * Builds the searchable form of a string, tracking a source map so matches
  * can be located in the original text even when folding changes lengths.
  */
@@ -318,7 +332,13 @@ function buildSearchable(
   let offset = 0;
 
   for (const char of original) {
-    let chunk = options.matchCase ? char : char.toLowerCase();
+    let chunk = char;
+    if (options.normalize) {
+      chunk = normalizeWidth(chunk);
+    }
+    if (options.matchCase === false) {
+      chunk = chunk.toLowerCase();
+    }
     if (options.normalize) {
       chunk = normalizeChar(chunk);
     }

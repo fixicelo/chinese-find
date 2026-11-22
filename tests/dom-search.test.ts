@@ -141,6 +141,12 @@ describe("search options", () => {
     ]);
   });
 
+  it("folds full-width Latin and digits into their half-width forms", async () => {
+    document.body.innerHTML = "<p>Ｈｅｌｌｏ</p><p>２０２６</p>";
+    expect(texts(await search("hello"))).toEqual(["Ｈｅｌｌｏ"]);
+    expect(texts(await search("2026"))).toEqual(["２０２６"]);
+  });
+
   it("disables variant folding in exactMatch mode", async () => {
     document.body.innerHTML = "<p>搜尋 搜寻</p>";
     expect(texts(await search("搜寻", { exactMatch: true }))).toEqual([
