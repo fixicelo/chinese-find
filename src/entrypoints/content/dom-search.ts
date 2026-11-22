@@ -45,7 +45,21 @@ const MAX_CANDIDATE_HITS_PER_BLOCK = MAX_MATCHES * 4;
 const MAX_TOTAL_CANDIDATE_HITS = MAX_MATCHES * 20;
 
 /** Maximum number of simultaneously highlighted terms. */
-const MAX_TERMS = 5;
+export const MAX_TERMS = 5;
+
+/**
+ * Why a search may not cover the whole page. Filled by {@link performSearch}
+ * so the UI can say "showing the first N" instead of pretending the count is
+ * exhaustive.
+ */
+export type SearchStats = {
+  /** True when a safety cap stopped the walk before the page was exhausted. */
+  capped: boolean;
+  /** Number of terms actually searched. */
+  terms: number;
+  /** Number of distinct, non-empty terms the caller supplied. */
+  requestedTerms: number;
+};
 
 /**
  * A single match: the DOM Range plus the index of the search term that
@@ -675,9 +689,14 @@ export async function performSearch(
   options: SearchOptions,
   isCancelled: () => boolean = () => false,
   onShadowRoot?: (root: ShadowRoot) => void,
+  stats?: SearchStats,
 ): Promise<SearchMatch[]> {
-  const terms = [...new Set(keywords.map((k) => k.trim()).filter(Boolean))]
-    .slice(0, MAX_TERMS);
+  const allTerms = [...new Set(keywords.map((k) => k.trim()).filter(Boolean))];
+  const terms = allTerms.slice(0, MAX_TERMS);
+  if (stats) {
+    stats.terms = terms.length;
+    stats.requestedTerms = allTerms.length;
+  }
   if (terms.length === 0 || !document.body) return [];
 
   const normalize = !options.useRegex && !options.exactMatch;
@@ -712,6 +731,7 @@ export async function performSearch(
   if (blocks === null) return [];
   const matches: SearchMatch[] = [];
   let candidateHitCount = 0;
+  let capped = false;
   let lastYield = performance.now();
 
   for (const block of blocks) {
@@ -719,6 +739,7 @@ export async function performSearch(
       matches.length >= MAX_MATCHES ||
       candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS
     ) {
+      capped = true;
       break;
     }
 
@@ -752,7 +773,10 @@ export async function performSearch(
     }
 
     for (const hit of hits) {
-      if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) break;
+      if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) {
+        capped = true;
+        break;
+      }
       candidateHitCount++;
 
       const range = createBlockRange(block, hit.start, hit.end);
@@ -770,10 +794,14 @@ export async function performSearch(
             snippetEnd,
           ),
         });
-        if (matches.length >= MAX_MATCHES) break;
+        if (matches.length >= MAX_MATCHES) {
+          capped = true;
+          break;
+        }
       }
     }
   }
 
+  if (stats) stats.capped = capped;
   return matches;
 }

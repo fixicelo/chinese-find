@@ -23,6 +23,7 @@ import {
   performSearch,
   type SearchMatch,
   type SearchOptions,
+  type SearchStats,
 } from "./dom-search";
 import * as highlight from "./highlighting";
 import {
@@ -41,6 +42,10 @@ let matches: SearchMatch[] = [];
 let currentIndex = -1;
 let currentKeyword = "";
 let searchGeneration = 0;
+/** Set when the last search stopped at a safety cap instead of the page end. */
+let lastSearchCapped = false;
+/** Set when the query had more distinct terms than MAX_TERMS. */
+let lastTermLimitHit = false;
 
 /** Maximum snippets sent to preview UIs such as the side panel. */
 const MAX_PREVIEW_BATCH = 200;
@@ -273,11 +278,15 @@ export function getSearchState(): {
   keyword: string;
   count: number;
   index: number;
+  capped: boolean;
+  termLimitHit: boolean;
 } {
   return {
     keyword: currentKeyword,
     count: matches.length,
     index: currentIndex,
+    capped: lastSearchCapped,
+    termLimitHit: lastTermLimitHit,
   };
 }
 
@@ -325,6 +334,8 @@ export function getSearchResults(
         ] ?? null,
     })),
     truncated: end < matches.length,
+    capped: lastSearchCapped,
+    termLimitHit: lastTermLimitHit,
   };
 }
 
@@ -357,6 +368,8 @@ export function clearSearch(): void {
   searchGeneration++;
   currentKeyword = "";
   pendingHiddenRefresh = false;
+  lastSearchCapped = false;
+  lastTermLimitHit = false;
   highlight.clearAllHighlights(highlightContainer, () => {
     matches = [];
     currentIndex = -1;
@@ -422,6 +435,8 @@ async function runSearch(isAutomatic = false): Promise<void> {
     // A keyword may become empty while an earlier search is still pending.
     // Invalidate it before clearing so it cannot render late.
     searchGeneration++;
+    lastSearchCapped = false;
+    lastTermLimitHit = false;
     highlight.clearAllHighlights(highlightContainer, () => {
       matches = [];
       currentIndex = -1;
@@ -441,15 +456,23 @@ async function runSearch(isAutomatic = false): Promise<void> {
   // Keep existing highlights on screen while the new search runs; results
   // replace them atomically below, avoiding a flicker on every keystroke.
   const generation = ++searchGeneration;
+  const stats: SearchStats = {
+    capped: false,
+    terms: 0,
+    requestedTerms: 0,
+  };
   const newMatches = await performSearch(
     behavior.multiTerm ? parseSearchTerms(keyword) : [keyword.trim()],
     searchOptions(),
     () => generation !== searchGeneration,
     observeShadowRoot,
+    stats,
   );
 
   if (generation !== searchGeneration) return;
 
+  lastSearchCapped = stats.capped;
+  lastTermLimitHit = stats.requestedTerms > stats.terms;
   matches = newMatches;
   if (matches.length > 0) {
     if (isAutomatic) {

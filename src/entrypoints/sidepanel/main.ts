@@ -26,6 +26,10 @@ let currentKeyword = "";
 let hasMore = false;
 let loading = false;
 let pendingOffset: number | null = null;
+/** True when the content script stopped at a result cap before the page end. */
+let capped = false;
+/** True when the query had more terms than the search limit. */
+let termLimitHit = false;
 let searchInput: SearchInputController | null = null;
 let reconnectTimer: number | undefined;
 let reconnectAttempts = 0;
@@ -126,7 +130,9 @@ function renderItems(): void {
       counter.setAttribute("hidden", "");
     } else {
       counter.textContent =
-        totalCount > 0 ? `${currentIndex + 1}/${totalCount}` : "找不到";
+        totalCount > 0
+          ? `${currentIndex + 1}/${totalCount}${capped ? "+" : ""}`
+          : "找不到";
       counter.removeAttribute("hidden");
     }
   }
@@ -145,9 +151,14 @@ function renderItems(): void {
   const items = Array.from(loadedItems.values()).sort(
     (a, b) => a.index - b.index,
   );
-  statusEl.textContent = hasMore
-    ? `已載入 ${items.length} / ${totalCount}`
-    : `共 ${totalCount} 個結果`;
+  const notices: string[] = [];
+  if (capped) notices.push(`僅顯示前 ${totalCount} 個`);
+  if (termLimitHit) notices.push("最多 5 個詞");
+  const notice = notices.length > 0 ? `（${notices.join(" · ")}）` : "";
+  statusEl.textContent =
+    (hasMore
+      ? `已載入 ${items.length} / ${totalCount}`
+      : `共 ${totalCount} 個結果`) + notice;
 
   const fragment = document.createDocumentFragment();
   items.forEach((item) => {
@@ -191,6 +202,8 @@ function handleMessage(msg: any): void {
     }
     totalCount = Number(msg.count) || 0;
     currentIndex = Number(msg.index);
+    capped = msg.capped === true;
+    termLimitHit = msg.termLimitHit === true;
 
     searchInput?.syncQuery(keyword);
 
@@ -216,6 +229,8 @@ function handleMessage(msg: any): void {
     }
     totalCount = payload.count;
     currentIndex = payload.index;
+    capped = payload.capped === true;
+    termLimitHit = payload.termLimitHit === true;
     searchInput?.syncQuery(payload.keyword);
     for (const item of payload.items) {
       loadedItems.set(item.index, item);
@@ -261,6 +276,8 @@ function handleMessage(msg: any): void {
     currentKeyword = String(msg.keyword ?? "");
     totalCount = Number(msg.count) || 0;
     currentIndex = Number(msg.index);
+    capped = msg.capped === true;
+    termLimitHit = msg.termLimitHit === true;
     loadedItems.clear();
     hasMore = false;
     loading = false;

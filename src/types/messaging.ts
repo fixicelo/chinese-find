@@ -56,4 +56,8 @@ export type SearchResultsPayload = {
   index: number;
   items: SearchResultItem[];
   truncated: boolean;
+  /** True when a safety cap stopped the search before the page end. */
+  capped: boolean;
+  /** True when the query had more terms than the search limit. */
+  termLimitHit: boolean;
 };

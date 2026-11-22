@@ -194,6 +194,46 @@ describe("limits and cancellation", () => {
     expect(matches.length).toBe(MAX_MATCHES);
   });
 
+  it("reports a capped search when the walk stopped early", async () => {
+    document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES + 500)}</p>`;
+    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const matches = await performSearch(
+      ["x"],
+      defaultOptions,
+      () => false,
+      undefined,
+      stats,
+    );
+
+    expect(matches.length).toBe(MAX_MATCHES);
+    expect(stats.capped).toBe(true);
+    expect(stats.terms).toBe(1);
+    expect(stats.requestedTerms).toBe(1);
+  });
+
+  it("does not report a cap when the whole page was searched", async () => {
+    document.body.innerHTML = "<p>x x</p>";
+    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    await performSearch(["x"], defaultOptions, () => false, undefined, stats);
+
+    expect(stats.capped).toBe(false);
+  });
+
+  it("reports how many distinct terms were requested and searched", async () => {
+    document.body.innerHTML = "<p>一二三四五六</p>";
+    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    await performSearch(
+      ["一", "二", "三", "四", "五", "六"],
+      defaultOptions,
+      () => false,
+      undefined,
+      stats,
+    );
+
+    expect(stats.requestedTerms).toBe(6);
+    expect(stats.terms).toBe(5);
+  });
+
   it("does not let hidden matches consume the visible cap", async () => {
     document.body.innerHTML =
       `<div style="display:none">${"x ".repeat(MAX_MATCHES + 100)}</div>` +

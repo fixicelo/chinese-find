@@ -93,6 +93,8 @@ describe("search cancellation", () => {
       keyword: "",
       count: 0,
       index: -1,
+      capped: false,
+      termLimitHit: false,
     });
     expect(mocks.renderHighlights).not.toHaveBeenCalled();
   });

@@ -33,6 +33,10 @@ let port: ReturnType<typeof browser.tabs.connect> | null = null;
 let recentSearches: SearchHistoryEntry[] = [];
 let searchInput: SearchInputController | null = null;
 let lastSearchCount = 0;
+/** True when the content script stopped at a result cap before the page end. */
+let lastSearchCapped = false;
+/** True when the query had more terms than the search limit. */
+let lastTermLimitHit = false;
 let historyTimer: number | undefined;
 let historyCandidate = "";
 
@@ -248,6 +252,8 @@ function handleSearch(addToHistory: boolean): void {
     }
   } else {
     lastSearchedKeyword = "";
+    lastSearchCapped = false;
+    lastTermLimitHit = false;
     sendToContentScript({ type: "search", query: "" });
     hideCounter();
     void refreshRecentSearches();
@@ -256,10 +262,18 @@ function handleSearch(addToHistory: boolean): void {
 
 function updateHint(count: number): void {
   if (!hint) return;
+  const limits: string[] = [];
+  if (lastSearchCapped && count > 0) limits.push(`僅顯示前 ${count} 個`);
+  if (lastTermLimitHit) limits.push("最多同時搜尋 5 個詞");
+  const prefix = limits.length > 0 ? `${limits.join(" · ")} · ` : "";
+
   if (count > 0) {
-    hint.textContent = "Enter 下一個 · Shift+Enter 上一個 · Esc 清除";
+    hint.textContent = `${prefix}Enter 下一個 · Shift+Enter 上一個 · Esc 清除`;
   } else if (count === 0) {
-    hint.textContent = "找不到結果 · 可嘗試其他關鍵字";
+    hint.textContent =
+      limits.length > 0
+        ? `${limits.join(" · ")} · 找不到結果`
+        : "找不到結果 · 可嘗試其他關鍵字";
   } else {
     hint.textContent = "空格分隔多詞 · Enter 搜尋 · F3 下一個";
   }
@@ -272,7 +286,10 @@ function updateCounter(count: number, index: number): void {
     return;
   }
   if (!counter) return;
-  counter.textContent = count > 0 ? `${index + 1}/${count}` : "找不到";
+  counter.textContent =
+    count > 0
+      ? `${index + 1}/${count}${lastSearchCapped ? "+" : ""}`
+      : "找不到";
   counter.removeAttribute("hidden");
   updateHint(count);
 }
@@ -369,6 +386,8 @@ async function main(): Promise<void> {
         // Push updates also arrive for searches started elsewhere (the
         // selection context menu, a re-search after page changes), so the
         // popup can open before the search finishes and still catch up.
+        lastSearchCapped = msg.capped === true;
+        lastTermLimitHit = msg.termLimitHit === true;
         if (typeof msg.keyword === "string" && msg.keyword !== lastSearchedKeyword) {
           if (msg.keyword) {
             searchInput?.syncQuery(msg.keyword, true);
