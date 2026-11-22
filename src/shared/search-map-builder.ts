@@ -70,6 +70,33 @@ const VARIANT_DATA_ERRATA: Record<string, { drop: string; traditional: string }>
   };
 
 
+/**
+ * Search-only repairs for rare variants whose source table points at an
+ * unrelated character.
+ *
+ * `char_converter` sometimes simplifies a variant into whatever character
+ * shares its shape rather than the one it actually belongs to: 㑺 ("clever")
+ * becomes 携 ("carry"), 刬 becomes 划, 叄 becomes 参, 嚙 ("gnaw") becomes 咬,
+ * 礆 ("alkali") becomes 险, 鮝 ("dried fish") becomes 䲢, and 鷉 becomes 䴘
+ * before 䴘 becomes 鷈. Folding a query through those edges silently answers
+ * a different word.
+ *
+ * Each entry maps the character straight to the representative its real
+ * relatives already use (俊, 铲, 三, 啮, 碱, 緪, 鲞, 鷈), which closes the
+ * corresponding Unihan gap without touching the conversion tables.
+ */
+const SEARCH_FOLD_OVERRIDES: Record<string, string> = {
+  "㑺": "俊",
+  "刬": "铲",
+  "叄": "三",
+  "嚙": "啮",
+  "礆": "碱",
+  "絙": "緪",
+  "𫄠": "緪",
+  "鮝": "鲞",
+  "鷉": "鷈",
+};
+
 /** Repairs the raw variant tables using {@link VARIANT_DATA_ERRATA}. */
 export function repairVariantTables(
   v2s: MappingTable,
@@ -194,6 +221,11 @@ export function buildSearchMap(
   const visiting = new Set<string>();
 
   const canonical = (char: string): string => {
+    const override = SEARCH_FOLD_OVERRIDES[char];
+    if (override !== undefined) {
+      memo.set(char, override);
+      return override;
+    }
     const cached = memo.get(char);
     if (cached !== undefined) return cached;
     if (visiting.has(char)) return char;
