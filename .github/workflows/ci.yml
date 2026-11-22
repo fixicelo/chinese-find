@@ -11,9 +11,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The repository has no packageManager field yet, so pin the package
-      # manager here. 12.x is what the lockfile was produced with; pnpm 10
-      # would silently ignore the allowBuilds setting in pnpm-workspace.yaml.
+      # 12.x is what the lockfile was produced with; pnpm 10 would
+      # silently ignore the allowBuilds setting in pnpm-workspace.yaml.
       - uses: pnpm/action-setup@v4
         with:
           version: 12.8.1
@@ -28,5 +27,10 @@ jobs:
       - run: pnpm test
 
       # Catch failures in the WXT build-time generators (search map,
-      # conversion tables, icons) that unit tests do not touch.
+      # conversion tables, icons) that unit tests do not touch, then run the
+      # real-extension suite against the build.
       - run: pnpm build
+      - name: End-to-end (real Chrome)
+        run: node tests/e2e/run.mjs
+        env:
+          CHROME_PATH: /usr/bin/google-chrome
