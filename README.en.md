@@ -38,6 +38,7 @@ The first install opens a short guide that walks through pinning the icon and ru
 - **Browser-internal pages**: `chrome://`, `edge://`, the extension stores and similar pages are off limits.
 - **Local files**: `file://` pages need "Allow access to file URLs" enabled in the extension's settings.
 - **Embedded frames (iframes)**: same-origin frames are searched too; cross-origin frames cannot be read by the extension, and the popup notes when some frames were skipped.
+- **Selection search and page conversion**: these still operate on the top-level page only; text inside same-origin frames is not converted or searched from a selection.
 
 ## Privacy
 
