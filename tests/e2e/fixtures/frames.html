@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>繁簡易搜 iframe fixture</title>
+    <style>
+      body { font: 16px/1.6 system-ui, sans-serif; margin: 40px; }
+      iframe { display: block; width: 100%; height: 240px; border: 1px solid #ccc; margin-top: 12px; }
+    </style>
+  </head>
+  <body>
+    <p>頂層頁面也有一個「線」字。</p>
+    <iframe id="same-frame" src="/tests/e2e/fixtures/article.html" title="same-origin frame"></iframe>
+    <iframe id="cross-frame" src="http://localhost:8741/tests/e2e/fixtures/article.html" title="cross-origin frame"></iframe>
+  </body>
+</html>

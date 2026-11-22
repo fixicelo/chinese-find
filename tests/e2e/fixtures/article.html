@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <title>繁簡易搜 E2E fixture</title>
+    <style>
+      body {
+        font: 18px/1.8 -apple-system, "PingFang TC", "Noto Sans TC", sans-serif;
+        margin: 0 auto;
+        max-width: 42rem;
+        padding: 2rem;
+      }
+      .unrelated {
+        color: #666;
+      }
+    </style>
+  </head>
+  <body>
+    <!-- Counts below are what tests/e2e/run.mjs asserts against. -->
+    <h1>異體字測試</h1>
+
+    <!-- 線 appears once, 綫 once, 线 once: three variant forms of one word. -->
+    <p id="variants">這是一條線，也可以寫成「綫」，簡體寫成「线」。</p>
+
+    <!-- 飛機 twice, 飞机 once. -->
+    <p id="plane">飛機飛得很高，另一架飛機也是，飞机同樣的意思。</p>
+
+    <!-- Three more 線 in a row, for navigation and counting. -->
+    <p id="repeats">線、線、線。</p>
+
+    <!-- A word with no variants in play, for the multi-term test. -->
+    <p id="grass">兔子在草原上跑，草原很大。</p>
+
+    <!-- Letters, for the case-sensitivity test. -->
+    <p id="latin">Line line LINE.</p>
+
+    <p class="unrelated" id="unrelated">這段文字不含任何搜尋目標。</p>
+  </body>
+</html>

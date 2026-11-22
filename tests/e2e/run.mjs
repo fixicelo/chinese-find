@@ -1,0 +1,1049 @@
+/**
+ * End-to-end checks against the real extension in a real browser.
+ *
+ * The built extension is loaded into headless Chrome over the DevTools
+ * Protocol (`Extensions.loadUnpacked`) — the same mechanism Playwright uses —
+ * so nothing here is stubbed: the content script really runs on a real page,
+ * the popup really opens, and the keys really travel through the browser.
+ *
+ * Usage:
+ *   pnpm build && node tests/e2e/run.mjs
+ *
+ * Set CHROME_PATH if Chrome is not at the usual place on your system.
+ */
+/**
+ * NOTE FOR ANYONE EDITING THIS FILE
+ *
+ * Chrome is started with `detached: true` so it leads its own process group,
+ * and stopped with `process.kill(-pid, ...)`, which reaches that group and
+ * nothing else. Do not replace this with a name-based kill such as
+ * `pkill -f "Google Chrome"`: the pattern matches every Chrome on the machine,
+ * including the browser window the person running this is looking at, and it
+ * kills that too. Orphaned helpers from a SIGKILLed parent also pile up and
+ * make the next run hang, which is what the group kill prevents.
+ *
+ * Chrome is also started with `--no-sandbox`, because inside a container or an
+ * agent sandbox Chrome cannot initialise its own sandbox and aborts with
+ * SIGTRAP before anything can be tested.
+ */
+import { spawn } from "node:child_process";
+import { writeSync } from "node:fs";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { dirname, extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const EXTENSION = resolve(ROOT, ".output/chrome-mv3");
+const FIXTURE = "/tests/e2e/fixtures/article.html";
+const PORT = Number(process.env.CDP_PORT ?? 9419);
+const HTTP_PORT = Number(process.env.HTTP_PORT ?? 8741);
+const PROFILE = process.env.PROFILE_DIR ?? "/tmp/chinese-find-e2e";
+
+const CHROME =
+  process.env.CHROME_PATH ??
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** How long a single DevTools call may take before the suite fails. */
+const RPC_TIMEOUT_MS = Number(process.env.RPC_TIMEOUT_MS ?? 20000);
+
+/**
+ * Stops browsers left behind by an interrupted run of this script.
+ *
+ * The match is the script's own profile directory, never the browser's name:
+ * a name-based kill takes the window the person running this is looking at.
+ */
+function clearStaleBrowsers(profile) {
+  try {
+    const { execFileSync } = require("node:child_process");
+    const pids = execFileSync("pgrep", ["-f", `user-data-dir=${profile}`], {
+      encoding: "utf8",
+    })
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(Number);
+    for (const pid of pids) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    }
+  } catch {
+    // pgrep finds nothing, which is the normal case
+  }
+}
+
+/** Stops the browser this script started, and only that one. */
+function killProcessGroup(child) {
+  if (!child.pid) return;
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    try {
+      child.kill("SIGKILL");
+    } catch {
+      // already gone
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Test harness
+// ---------------------------------------------------------------------------
+
+const results = [];
+
+async function check(name, run) {
+  const started = Date.now();
+  let entry;
+  try {
+    const detail = await run();
+    entry = { ok: true, name, detail: detail ?? "" };
+  } catch (error) {
+    entry = { ok: false, name, detail: error.message };
+  }
+  entry.ms = Date.now() - started;
+  results.push(entry);
+  // Written synchronously: a check that hangs should not look like a silent
+  // run because stdout was still in a buffer.
+  writeSync(
+    1,
+    `${entry.ok ? "  ✓" : "  ✗"} ${name}${entry.detail ? ` — ${entry.detail}` : ""} (${entry.ms}ms)\n`,
+  );
+}
+
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function equal(actual, expected, what) {
+  const a = JSON.stringify(actual);
+  const b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`${what}: expected ${b}, got ${a}`);
+}
+
+// ---------------------------------------------------------------------------
+// Static fixture server
+// ---------------------------------------------------------------------------
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".json": "application/json",
+  ".png": "image/png",
+};
+
+function serveFixtures() {
+  const server = createServer(async (request, response) => {
+    try {
+      const path = decodeURIComponent(new URL(request.url, "http://x").pathname);
+      const body = await readFile(join(ROOT, path));
+      response.writeHead(200, {
+        "content-type": MIME[extname(path)] ?? "application/octet-stream",
+      });
+      response.end(body);
+    } catch {
+      response.writeHead(404);
+      response.end("not found");
+    }
+  });
+  return new Promise((ready) => server.listen(HTTP_PORT, "127.0.0.1", () => ready(server)));
+}
+
+// ---------------------------------------------------------------------------
+// DevTools Protocol plumbing
+// ---------------------------------------------------------------------------
+
+async function attach(webSocketDebuggerUrl, onEvent) {
+  const socket = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((open) => socket.addEventListener("open", open, { once: true }));
+
+  let nextId = 1;
+  const pending = new Map();
+  socket.addEventListener("message", (event) => {
+    const message = JSON.parse(event.data);
+    if (message.method && onEvent) onEvent(message);
+    const entry = pending.get(message.id);
+    if (!entry) return;
+    pending.delete(message.id);
+    if (message.error) entry.reject(new Error(JSON.stringify(message.error)));
+    else entry.resolve(message.result);
+  });
+
+  // Every call is bounded. Without this a browser that stops answering — an
+  // MV3 worker that is not warm yet, say — hangs the suite instead of failing
+  // it, and a hung suite is how the last pile of orphaned Chromes happened.
+  const send = (method, params = {}) => {
+    const call = new Promise((resolvePromise, rejectPromise) => {
+      const id = nextId++;
+      pending.set(id, { resolve: resolvePromise, reject: rejectPromise });
+      socket.send(JSON.stringify({ id, method, params }));
+    });
+    return Promise.race([
+      call,
+      sleep(RPC_TIMEOUT_MS).then(() => {
+        throw new Error(`${method} did not answer within ${RPC_TIMEOUT_MS}ms`);
+      }),
+    ]);
+  };
+
+  const evaluate = async (expression, userGesture = false, contextId) => {
+    const result = await send("Runtime.evaluate", {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+      userGesture,
+      ...(contextId === undefined ? {} : { contextId }),
+    });
+    if (result.exceptionDetails) {
+      throw new Error(
+        result.exceptionDetails.exception?.description ??
+          result.exceptionDetails.text,
+      );
+    }
+    return result.result.value;
+  };
+
+  return { socket, send, evaluate };
+}
+
+const targetList = async () =>
+  (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();
+
+async function waitFor(checkFn, { attempts = 60, delay = 250 } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const value = await checkFn();
+      if (value) return value;
+    } catch {
+      // not ready
+    }
+    await sleep(delay);
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Driving the extension
+// ---------------------------------------------------------------------------
+
+async function main() {
+  const server = await serveFixtures();
+  clearStaleBrowsers(PROFILE);
+  const chrome = spawn(
+    CHROME,
+    [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--no-first-run",
+      "--no-default-browser-check",
+      "--disable-crash-reporter",
+      "--hide-scrollbars",
+      `--user-data-dir=${PROFILE}`,
+      `--remote-debugging-port=${PORT}`,
+      "about:blank",
+    ],
+    { stdio: "ignore", detached: true },
+  );
+  const stop = () => {
+    // Its own group only: `chrome.kill()` leaves the helpers behind, and a
+    // name-based kill would take the user's browser with it.
+    killProcessGroup(chrome);
+    server.close();
+  };
+  process.on("exit", stop);
+  // A killed run must not leave a browser behind: `exit` does not fire for a
+  // signal, and the leftovers are what made the next run hang.
+  for (const signal of ["SIGINT", "SIGTERM"]) {
+    process.on(signal, () => {
+      stop();
+      process.exit(1);
+    });
+  }
+
+  try {
+    const version = await waitFor(async () =>
+      (await fetch(`http://127.0.0.1:${PORT}/json/version`)).json(),
+    );
+    assert(version, "Chrome never opened its debugging port");
+    const browser = await attach(version.webSocketDebuggerUrl);
+    const { id: extensionId } = await browser.send("Extensions.loadUnpacked", {
+      path: EXTENSION,
+    });
+    console.log(`extension ${extensionId} · ${version.Browser}\n`);
+    // An MV3 worker appears in the target list before it will answer API
+    // calls; `chrome.tabs.create` never settles if asked too early.
+    await sleep(1500);
+
+    const workerTarget = await waitFor(async () =>
+      (await targetList()).find(
+        (target) =>
+          target.type === "service_worker" &&
+          target.url.startsWith(`chrome-extension://${extensionId}`),
+      ),
+    );
+    assert(workerTarget, "the extension's service worker never started");
+    const worker = await attach(workerTarget.webSocketDebuggerUrl);
+
+    const url = (page) => `chrome-extension://${extensionId}/${page}`;
+    const fixtureUrl = `http://127.0.0.1:${HTTP_PORT}${FIXTURE}`;
+
+    /**
+     * Updates stored settings. The content script learns about them through
+     * `storage.onChanged`, so a check must not search in the same tick.
+     */
+    const writeSettings = async (patch) => {
+      await worker.evaluate(
+        `(async () => {
+          const key = "chineseFindSettings";
+          const current = (await chrome.storage.local.get(key))[key] ?? {};
+          await chrome.storage.local.set({ [key]: { ...current, ...${JSON.stringify(patch)} } });
+          return true;
+        })()`,
+        true,
+      );
+      await sleep(600);
+    };
+
+    /** Opens a tab on one of the static fixtures and waits for its content script. */
+    const openFixturePage = async (path, urlPart) => {
+      const url = `http://127.0.0.1:${HTTP_PORT}${path}`;
+      const tabId = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url)}, active: true })).id)()`,
+        true,
+      );
+      const ready = await waitFor(async () => {
+        try {
+          await worker.evaluate(
+            `chrome.tabs.sendMessage(${tabId}, { type: "ping" })`,
+            true,
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      });
+      assert(ready, "the content script never answered on the fixture page");
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) => item.type === "page" && item.url.includes(urlPart),
+        ),
+      );
+      assert(target, "the fixture tab has no page target");
+      // The content script runs in its own world, and so does the highlight
+      // registry it writes to: reading it needs that world's context id.
+      const contexts = [];
+      const page = await attach(target.webSocketDebuggerUrl, (message) => {
+        if (message.method === "Runtime.executionContextCreated") {
+          contexts.push(message.params.context);
+        }
+      });
+      await page.send("Runtime.enable");
+      await page.send("Page.enable");
+      await sleep(400);
+      const describe = () =>
+        contexts
+          .map((context) => `${context.name || "(unnamed)"}:${context.auxData?.type ?? "?"}`)
+          .join(", ");
+      const scriptWorld = contexts.find(
+        (context) =>
+          context.auxData?.isDefault === false && context.auxData?.type === "isolated",
+      );
+      if (process.env.E2E_DEBUG) console.log(`  [contexts] ${describe()}`);
+      assert(
+        scriptWorld,
+        `the content script has no execution context (saw: ${describe()})`,
+      );
+      return { tabId, page, scriptWorld: scriptWorld.id, contexts };
+    };
+
+    const openArticle = () => openFixturePage(FIXTURE, "article.html");
+
+
+    /** Searches over a popup-style port, exactly as the popup does. */
+    const search = async (tabId, query, options = {}) => {
+      const reply = await worker.evaluate(
+        `(async () => {
+          const port = chrome.tabs.connect(${tabId}, { name: "chinese-find-popup" });
+          return await new Promise((done) => {
+            port.onMessage.addListener((message) => {
+              if (message.type === "search-result") done(JSON.stringify(message));
+            });
+            port.postMessage({ type: "search", query: ${JSON.stringify(query)}, options: ${JSON.stringify(options)} });
+            setTimeout(() => done("timeout"), 6000);
+          });
+        })()`,
+        true,
+      );
+      assert(reply !== "timeout", `search "${query}" timed out`);
+      return JSON.parse(reply);
+    };
+
+    /** Moves the current match, exactly as Enter or F3 does. */
+    const navigate = async (tabId, step) => {
+      const reply = await worker.evaluate(
+        `(async () => {
+          const port = chrome.tabs.connect(${tabId}, { name: "chinese-find-popup" });
+          return await new Promise((done) => {
+            port.onMessage.addListener((message) => {
+              if (message.type === "search-result") done(JSON.stringify(message));
+            });
+            port.postMessage({ type: "navigate", step: ${step} });
+            setTimeout(() => done("timeout"), 6000);
+          });
+        })()`,
+        true,
+      );
+      assert(reply !== "timeout", `navigate ${step} timed out`);
+      return JSON.parse(reply);
+    };
+
+    /** Reads the post-search state (frame count lives here, not in search-result). */
+    const getState = async (tabId) => {
+      const reply = await worker.evaluate(
+        `(async () => {
+          const port = chrome.tabs.connect(${tabId}, { name: "chinese-find-popup" });
+          return await new Promise((done) => {
+            port.onMessage.addListener((message) => {
+              if (message.type === "state") done(JSON.stringify(message));
+            });
+            port.postMessage({ type: "get-state" });
+            setTimeout(() => done("timeout"), 6000);
+          });
+        })()`,
+        true,
+      );
+      assert(reply !== "timeout", "get-state timed out");
+      return JSON.parse(reply);
+    };
+
+    /**
+     * Every mark on the page, sorted. The current result lives in its own
+     * bucket, so counting only the match buckets would always be one short.
+     */
+    const allMarks = (page, world) =>
+      page
+        .evaluate(
+          `JSON.stringify([...CSS.highlights.values()]
+             .flatMap((highlight) => [...highlight])
+             .map((range) => range.toString())
+             .sort())`,
+          false,
+          world,
+        )
+        .then(JSON.parse);
+
+    /**
+     * Highlights are drawn in a `requestAnimationFrame` callback, and a
+     * headless page that is never painted never runs one. Asking for a
+     * screenshot forces a frame, the same way scrolling into view would.
+     */
+    const forceFrame = (page) =>
+      page.send("Page.captureScreenshot", { format: "jpeg", quality: 1 });
+
+    const markCount = (page, world) =>
+      page.evaluate(
+        `[...CSS.highlights.values()].reduce((total, h) => total + h.size, 0)`,
+        false,
+        world,
+      );
+
+    /** The rules the content script installed, wherever it put them. */
+    const installedRules = (page, world) =>
+      page.evaluate(
+        `(() => {
+           const sheets = [...document.adoptedStyleSheets]
+             .map((sheet) => [...sheet.cssRules].map((rule) => rule.cssText).join("\\n"))
+             .join("\\n");
+           const element = document.getElementById("chinese-find-styles");
+           return sheets + (element ? element.textContent : "");
+         })()`,
+        false,
+        world,
+      );
+
+    const closeTab = (tabId) =>
+      worker.evaluate(`chrome.tabs.remove(${tabId})`, true);
+
+    // -----------------------------------------------------------------
+    // 1. A plain search, and variant matching
+    // -----------------------------------------------------------------
+
+    const { tabId, page, scriptWorld } = await openArticle();
+
+    await check("search matches the literal query", async () => {
+      await writeSettings({ matchVariants: false });
+      const result = await search(tabId, "線");
+      equal(result.count, 4, "count for 線 without variants");
+      await forceFrame(page);
+      await sleep(300);
+      equal(
+        await allMarks(page, scriptWorld),
+        ["線", "線", "線", "線"],
+        "marks without variants",
+      );
+      return "4 marks, all 線";
+    });
+
+    await check("variant matching folds 綫 and 线 in", async () => {
+      await writeSettings({ matchVariants: true });
+      const result = await search(tabId, "線");
+      equal(result.count, 6, "count for 線 with variants");
+      await forceFrame(page);
+      await sleep(300);
+      equal(
+        await allMarks(page, scriptWorld),
+        ["綫", "線", "線", "線", "線", "线"],
+        "marks with variants",
+      );
+      return "6 marks: 線 ×4, 綫, 线";
+    });
+
+    await check("the current result is tracked", async () => {
+      await forceFrame(page);
+      const first = await page.evaluate(
+        `(() => { const h = CSS.highlights.get("chinese-find-current"); return h ? [...h][0].toString() : null; })()`,
+        false,
+        scriptWorld,
+      );
+      assert(first !== null, "no current match was registered");
+      const moved = await worker.evaluate(
+        `(async () => {
+          const port = chrome.tabs.connect(${tabId}, { name: "chinese-find-popup" });
+          return await new Promise((done) => {
+            port.onMessage.addListener((m) => { if (m.type === "search-result") done(JSON.stringify(m)); });
+            port.postMessage({ type: "navigate", step: 1 });
+            setTimeout(() => done("timeout"), 4000);
+          });
+        })()`,
+        true,
+      );
+      const parsed = JSON.parse(moved);
+      equal(parsed.index, 1, "index after one step");
+      const stillOne = await page.evaluate(
+        `CSS.highlights.get("chinese-find-current").size`,
+        false,
+        scriptWorld,
+      );
+      equal(stillOne, 1, "exactly one current match");
+      return "index 0 → 1, one current match";
+    });
+
+    await check("multi-term search colours each term separately", async () => {
+      const result = await search(tabId, "兔子 草原");
+      equal(result.count, 3, "count for two terms");
+      await forceFrame(page);
+      const buckets = await page.evaluate(
+        `JSON.stringify({
+           term0: [...(CSS.highlights.get("chinese-find-match") ?? [])].map((r) => r.toString()).sort(),
+           current: [...(CSS.highlights.get("chinese-find-current") ?? [])].map((r) => r.toString()).sort(),
+           term1: [...(CSS.highlights.get("chinese-find-match-1") ?? [])].map((r) => r.toString()).sort(),
+         })`,
+        false,
+        scriptWorld,
+      ).then(JSON.parse);
+      // The active result is pulled out of its term's bucket, so the first
+      // term's single mark is in `current` while it is selected.
+      equal(buckets.term1, ["草原", "草原"], "second term's marks");
+      equal(
+        [...buckets.term0, ...buckets.current].sort(),
+        ["兔子"],
+        "first term's marks",
+      );
+      equal(
+        await allMarks(page, scriptWorld),
+        ["兔子", "草原", "草原"],
+        "every mark on the page",
+      );
+      return "兔子 in slot 1, 草原 ×2 in slot 2";
+    });
+
+    await check("case sensitivity follows the setting", async () => {
+      await writeSettings({ matchCase: false });
+      const loose = await search(tabId, "line");
+      await writeSettings({ matchCase: true });
+      const strict = await search(tabId, "line");
+      assert(
+        loose.count > strict.count,
+        `insensitive (${loose.count}) should exceed sensitive (${strict.count})`,
+      );
+      await writeSettings({ matchCase: false });
+      return `insensitive ${loose.count} vs sensitive ${strict.count}`;
+    });
+
+    // -----------------------------------------------------------------
+    // 2. In-page keys and the HUD
+    // -----------------------------------------------------------------
+
+    await check("F3 and Escape work on the page", async () => {
+      await search(tabId, "線");
+      await forceFrame(page);
+      const before = await page.evaluate(
+        `CSS.highlights.get("chinese-find-current").size`,
+        false,
+        scriptWorld,
+      );
+      equal(before, 1, "one current match before F3");
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", {
+          type,
+          key: "F3",
+          code: "F3",
+          windowsVirtualKeyCode: 114,
+          nativeVirtualKeyCode: 114,
+        });
+      }
+      await sleep(500);
+      const afterF3 = await page.evaluate(
+        `CSS.highlights.get("chinese-find-current").size`,
+        false,
+        scriptWorld,
+      );
+      equal(afterF3, 1, "still one current match after F3");
+
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", {
+          type,
+          key: "Escape",
+          code: "Escape",
+          windowsVirtualKeyCode: 27,
+          nativeVirtualKeyCode: 27,
+        });
+      }
+      await sleep(500);
+      const remaining = await markCount(page, scriptWorld);
+      equal(remaining, 0, "marks remaining after Escape");
+      return "F3 kept the current match, Escape cleared every mark";
+    });
+
+    await check("the in-page HUD appears when enabled", async () => {
+      await writeSettings({ showHud: true });
+      await search(tabId, "線");
+      const hud = await page.evaluate(`(() => {
+        const host = document.getElementById("chinese-find-hud");
+        if (!host) return null;
+        const root = host.shadowRoot;
+        return root ? root.textContent : "closed";
+      })()`);
+      assert(hud !== null, "no HUD host was added to the page");
+      await writeSettings({ showHud: false });
+      return "HUD host present (shadow root is closed by design)";
+    });
+
+    await check("highlights use the configured colours", async () => {
+      await writeSettings({
+        matchHighlights: [{ hex: "#00ff00", alpha: 1 }],
+        currentHighlight: { hex: "#ff0000", alpha: 1 },
+      });
+      await search(tabId, "線");
+      await forceFrame(page);
+      await sleep(400);
+      const rules = await installedRules(page, scriptWorld);
+      // The CSSOM drops an alpha of 1 when it serialises the colour back.
+      assert(
+        rules.includes("rgb(0, 255, 0)"),
+        `the match colour was not applied; rules were: ${JSON.stringify(rules.slice(0, 300))}`,
+      );
+      assert(
+        rules.includes("rgb(255, 0, 0)"),
+        `the current colour was not applied; rules were: ${JSON.stringify(rules.slice(0, 300))}`,
+      );
+      assert(
+        rules.includes("::highlight(chinese-find-match) { background-color: rgb(0, 255, 0); color: rgb(0, 0, 0); }"),
+        "the contrasting text colour is missing",
+      );
+      return "custom match + current colours, each with a contrasting ink";
+    });
+
+    page.socket.close();
+    await closeTab(tabId);
+    await sleep(300);
+
+    // -----------------------------------------------------------------
+    // 3. The extension's own surfaces
+    // -----------------------------------------------------------------
+
+    await check("the guide opens on install and its buttons work", async () => {
+      const targets = await targetList();
+      const guide = targets.find(
+        (item) => item.type === "page" && item.url.includes("onboarding.html"),
+      );
+      assert(guide, "the first-run guide did not open on install");
+      const view = await attach(guide.webSocketDebuggerUrl);
+      const heading = await view.evaluate(
+        `document.querySelector("h1")?.textContent?.trim()`,
+      );
+      assert(heading === "繁簡易搜", `unexpected heading: ${heading}`);
+      const cta = await view.evaluate(
+        `document.querySelector("#finish")?.textContent?.trim()`,
+      );
+      assert(cta === "開始使用", `unexpected call to action: ${cta}`);
+      view.socket.close();
+      return `h1 "${heading}", button "${cta}"`;
+    });
+
+    await check("the options page shows the stored values", async () => {
+      const tabId2 = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("options.html"))}, active: true })).id)()`,
+        true,
+      );
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) => item.type === "page" && item.url.includes("options.html"),
+        ),
+      );
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Runtime.enable");
+      await waitFor(() =>
+        view.evaluate(`!!document.querySelector(".card-title")`),
+      );
+      // The shortcut comes from commands.getAll(), so it lands a tick later.
+      await waitFor(() =>
+        view.evaluate(
+          `document.getElementById("shortcut-keys")?.textContent !== "讀取中…"`,
+        ),
+      );
+      const state = await view.evaluate(
+        `(() => ({
+           title: document.querySelector(".card-title")?.textContent?.trim(),
+           sections: [...document.querySelectorAll(".card-title")].map((h) => h.textContent.trim()),
+           colours: document.querySelectorAll("input[type=color]").length,
+           toggles: document.querySelectorAll(".switch input").length,
+           keys: document.getElementById("shortcut-keys")?.textContent?.trim(),
+         }))()`,
+      );
+      equal(state.colours, 6, "colour inputs");
+      equal(state.toggles, 8, "toggles");
+      assert(state.sections.length >= 5, `only ${state.sections.length} sections`);
+      view.socket.close();
+      await closeTab(tabId2);
+      return `${state.sections.length} sections, ${state.colours} colours, ${state.toggles} toggles, shortcut "${state.keys}"`;
+    });
+
+    await check("the popup opens and reports the search", async () => {
+      const opened = await worker.evaluate(
+        `(async () => { try { await chrome.action.openPopup(); return "ok"; } catch (e) { return e.message; } })()`,
+        true,
+      );
+      equal(opened, "ok", "action.openPopup");
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) => item.type === "page" && item.url.includes("popup.html"),
+        ),
+      );
+      assert(target, "no popup target appeared");
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Runtime.enable");
+      const hasInput = await view.evaluate(
+        `!!document.querySelector("#popup-query, input[type=search], input")`,
+      );
+      assert(hasInput, "the popup has no query input");
+      view.socket.close();
+      return "popup opened with its query input";
+    });
+
+    await check("the popup and the side panel share one search bar", async () => {
+      // Both surfaces render the same control; the styles live in
+      // src/shared/ui/search-bar.css so they cannot drift apart again.
+      const open = async (page) => {
+        const id = await worker.evaluate(
+          `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url(page))}, active: true })).id)()`,
+          true,
+        );
+        const target = await waitFor(async () =>
+          (await targetList()).find(
+            (item) => item.type === "page" && item.url.includes(page),
+          ),
+        );
+        const view = await attach(target.webSocketDebuggerUrl);
+        await view.send("Runtime.enable");
+        await waitFor(() => view.evaluate(`!!document.querySelector(".search-input")`));
+        // A cold profile may still be loading the CJK fallback; measuring
+        // before fonts settle makes the two surfaces differ by several px.
+        await view.evaluate(`document.fonts.ready.then(() => true)`);
+        return { id, view };
+      };
+
+      const probe = (view) =>
+        view
+          .evaluate(
+            `(() => {
+               const style = (el, props) =>
+                 Object.fromEntries(props.map((p) => [p, getComputedStyle(el)[p]]));
+               const field = document.querySelector(".search-input");
+               const button = document.querySelector(".input-action-btn");
+               const span = document.createElement("span");
+               span.style.cssText =
+                 "position:absolute;visibility:hidden;white-space:pre;font:" +
+                 getComputedStyle(field).font;
+               span.textContent = "繁簡易搜 0123";
+               document.body.append(span);
+               const textWidth = span.getBoundingClientRect().width;
+               span.remove();
+               return JSON.stringify({
+                 field: style(field, ["height","paddingTop","paddingRight","paddingBottom","paddingLeft","borderRadius","borderWidth","backgroundColor","color","fontSize"]),
+                 button: style(button, ["width","height","borderRadius","backgroundColor","color","fontSize","fontWeight"]),
+                 actions: style(document.querySelector(".input-actions"), ["right","gap"]),
+                 divider: style(document.querySelector(".input-divider"), ["width","height","marginLeft","marginRight"]),
+                 bar: style(document.querySelector(".search-bar"), ["gap"]),
+                 textWidth: Math.round(textWidth * 100) / 100,
+               });
+             })()`,
+          )
+          .then(JSON.parse);
+
+      const popup = await open("popup.html");
+      const side = await open("sidepanel.html");
+      const a = await probe(popup.view);
+      const b = await probe(side.view);
+      popup.view.socket.close();
+      side.view.socket.close();
+      await closeTab(popup.id);
+      await closeTab(side.id);
+
+      const differences = [];
+      for (const group of Object.keys(a)) {
+        if (group === "textWidth") continue;
+        for (const [property, value] of Object.entries(a[group])) {
+          if (b[group][property] !== value) {
+            differences.push(`${group}.${property}: ${value} vs ${b[group][property]}`);
+          }
+        }
+      }
+      // The surfaces name their font stacks differently, and Chrome reports
+      // them differently, but they have to lay text out the same.
+      const widthGap = Math.abs(a.textWidth - b.textWidth);
+      assert(
+        widthGap <= 1,
+        `the same string measures ${a.textWidth}px in one surface and ${b.textWidth}px in the other`,
+      );
+      assert(
+        differences.length === 0,
+        `the two search bars differ:\n    ${differences.join("\n    ")}`,
+      );
+      const compared = Object.values(a).reduce(
+        (total, group) => total + Object.keys(group).length,
+        0,
+      );
+      return `${compared - 1} properties identical, text within ${widthGap.toFixed(2)}px`;
+    });
+
+    await check("the guide's popup mock matches the real popup", async () => {
+      // The mock inlines the same stylesheet the popup uses, but it renders in
+      // a shadow root on a different page, so anything the component borrows
+      // from its surroundings — a theme class, a font, a line-height — shows up
+      // as a difference. Compared in both themes: dark was where it broke.
+      const styleProbe = (scope) => `(() => {
+        const root = ${scope};
+        const field = root.querySelector(".search-input") ?? root.querySelector("input[type=text]");
+        const read = (element) => {
+          if (!element) return null;
+          const cs = getComputedStyle(element);
+          return {
+            background: cs.backgroundColor,
+            color: cs.color,
+            radius: cs.borderRadius,
+            height: Math.round(element.getBoundingClientRect().height),
+            lineHeight: cs.lineHeight,
+            weight: cs.fontWeight,
+          };
+        };
+        return JSON.stringify({
+          field: read(field),
+          buttons: [...root.querySelectorAll(".input-action-btn")]
+            .filter((el) => el.getAttribute("hidden") === null)
+            .map((el) => ({ text: el.textContent.trim(), ...read(el) })),
+          iconButton: read(root.querySelector(".button.icon-button")),
+        });
+      })()`;
+
+      const guideTarget = await waitFor(async () =>
+        (await targetList()).find(
+          (item) => item.type === "page" && item.url.includes("onboarding.html"),
+        ),
+      );
+      const guide = await attach(guideTarget.webSocketDebuggerUrl);
+      await guide.send("Runtime.enable");
+      await guide.send("Page.enable");
+
+      const popupTabId = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("popup.html"))}, active: true })).id)()`,
+        true,
+      );
+      const popupTarget = await waitFor(async () =>
+        (await targetList()).find(
+          (item) => item.type === "page" && item.url.includes("popup.html"),
+        ),
+      );
+      const popup = await attach(popupTarget.webSocketDebuggerUrl);
+      await popup.send("Runtime.enable");
+      await popup.send("Page.enable");
+
+      const differences = [];
+      const compared = [];
+      for (const scheme of ["light", "dark"]) {
+        const media = {
+          features: [{ name: "prefers-color-scheme", value: scheme }],
+        };
+        await guide.send("Emulation.setEmulatedMedia", media);
+        await popup.send("Emulation.setEmulatedMedia", media);
+        // Reloaded rather than nudged: the mount reads the colour scheme once,
+        // so this checks the state each surface would actually start in.
+        await guide.send("Page.navigate", { url: guideTarget.url });
+        await popup.send("Page.navigate", { url: popupTarget.url });
+        await waitFor(() =>
+          guide.evaluate(`!!document.querySelector(".history-mock")?.shadowRoot`),
+        );
+        await waitFor(() =>
+          popup.evaluate(`!!document.querySelector(".search-input")`),
+        );
+        await sleep(400);
+
+        const mock = JSON.parse(
+          await guide.evaluate(
+            styleProbe(`document.querySelector(".history-mock").shadowRoot`),
+          ),
+        );
+        const real = JSON.parse(await popup.evaluate(styleProbe("document")));
+        const hostClass = await guide.evaluate(
+          `document.querySelector(".history-mock").className`,
+        );
+
+        const expectedTheme = scheme === "dark" ? "theme-dark" : "theme-light";
+        if (hostClass.includes(expectedTheme) === false) {
+          differences.push(
+            `${scheme}: the mock host carries "${hostClass}", not ${expectedTheme}`,
+          );
+        }
+        for (const [what, left, right] of [
+          ["field", mock.field, real.field],
+          ["icon button", mock.iconButton, real.iconButton],
+        ]) {
+          if (JSON.stringify(left) !== JSON.stringify(right)) {
+            differences.push(
+              `${scheme} ${what}: mock ${JSON.stringify(left)} vs popup ${JSON.stringify(right)}`,
+            );
+          }
+        }
+        const byLabel = (probe) =>
+          Object.fromEntries(probe.buttons.map((b) => [b.text, b]));
+        const realButtons = byLabel(real);
+        for (const [label, style] of Object.entries(byLabel(mock))) {
+          const expected = realButtons[label];
+          if (!expected) {
+            differences.push(`${scheme}: the popup has no "${label}" button`);
+            continue;
+          }
+          if (JSON.stringify(style) !== JSON.stringify(expected)) {
+            differences.push(
+              `${scheme} "${label}": mock ${JSON.stringify(style)} vs popup ${JSON.stringify(expected)}`,
+            );
+          }
+        }
+        compared.push(
+          `${scheme} ${Object.keys(byLabel(mock)).join("")} ${mock.field.height}px`,
+        );
+      }
+
+      guide.socket.close();
+      popup.socket.close();
+      await closeTab(popupTabId);
+
+      assert(
+        differences.length === 0,
+        `the mock and the popup differ:\n    ${differences.join("\n    ")}`,
+      );
+      return compared.join(" · ");
+    });
+
+    await check("a search keyboard shortcut is assigned", async () => {
+      const commands = await worker.evaluate(
+        `(async () => JSON.stringify(await chrome.commands.getAll()))()`,
+        true,
+      ).then(JSON.parse);
+      const action = commands.find((entry) =>
+        ["_execute_action", "_execute_browser_action"].includes(entry.name),
+      );
+      assert(action, "no action command is registered");
+      assert(
+        action.shortcut,
+        "the browser assigned no shortcut — the suggestion clashed or was dropped",
+      );
+      return `${action.name} → ${action.shortcut}`;
+    });
+
+    const frames = await openFixturePage(
+      "/tests/e2e/fixtures/frames.html",
+      "frames.html",
+    );
+
+    await check("same-origin iframe text is searched and marked", async () => {
+      await writeSettings({ matchVariants: false });
+      const result = await search(frames.tabId, "線");
+      equal(result.count, 5, "top page + same-origin frame matches");
+      equal(
+        (await getState(frames.tabId)).frameCount,
+        1,
+        "cross-origin frame reported as unsearched",
+      );
+      await forceFrame(frames.page);
+      await sleep(500);
+      equal(
+        await allMarks(frames.page, frames.scriptWorld),
+        ["線"],
+        "top-document marks",
+      );
+      const frameMarks = await frames.page.evaluate(
+        `(() => {
+           const doc = document.getElementById("same-frame").contentDocument;
+           return JSON.stringify([...doc.defaultView.CSS.highlights.values()]
+             .flatMap((highlight) => [...highlight])
+             .map((range) => range.toString())
+             .sort());
+         })()`,
+        false,
+        frames.scriptWorld,
+      ).then(JSON.parse);
+      equal(frameMarks, ["線", "線", "線", "線"], "frame marks");
+
+      // The first match is in the top document, so one step enters the frame.
+      await navigate(frames.tabId, 1);
+      await forceFrame(frames.page);
+      await sleep(300);
+      const topCurrent = await frames.page.evaluate(
+        `CSS.highlights.get("chinese-find-current")?.size ?? 0`,
+        false,
+        frames.scriptWorld,
+      );
+      equal(topCurrent, 0, "top current after moving into the frame");
+      const frameCurrent = await frames.page.evaluate(
+        `(() => {
+           const doc = document.getElementById("same-frame").contentDocument;
+           return doc.defaultView.CSS.highlights.get("chinese-find-current")?.size ?? 0;
+         })()`,
+        false,
+        frames.scriptWorld,
+      );
+      equal(frameCurrent, 1, "frame current after navigation");
+      return "5 matches: 1 top + 4 frame; navigation crosses into frame; 1 cross-origin frame skipped";
+    });
+
+    await closeTab(frames.tabId);
+  } finally {
+    const passed = results.filter((entry) => entry.ok).length;
+    console.log(`\n${passed}/${results.length} checks passed`);
+    if (passed !== results.length) process.exitCode = 1;
+    stop();
+  }
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
