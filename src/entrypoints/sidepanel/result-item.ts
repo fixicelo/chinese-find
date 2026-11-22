@@ -100,7 +100,10 @@ export function createResultItem(options: ResultItemOptions): HTMLLIElement {
   button.type = "button";
   button.className = "result-item";
   button.dataset.index = String(item.index);
-  if (isCurrent) button.classList.add("current");
+  if (isCurrent) {
+    button.classList.add("current");
+    button.setAttribute("aria-current", "true");
+  }
   if (onSelect) button.addEventListener("click", () => onSelect(item.index));
   else button.tabIndex = -1;
 

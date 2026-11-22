@@ -100,6 +100,17 @@ describe("the result row", () => {
     expect(row.textContent).toBe("(空白)");
   });
 
+  it("marks the current row for assistive technology", () => {
+    const row = createResultItem({
+      item: makeItem({ snippet: "線", highlights: [{ start: 0, end: 1 }] }),
+      isCurrent: true,
+    });
+
+    expect(row.querySelector("button")?.getAttribute("aria-current")).toBe(
+      "true",
+    );
+  });
+
   it("paints the mark with the row's colour and ink", () => {
     const row = createResultItem({
       item: makeItem({
