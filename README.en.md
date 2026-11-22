@@ -32,6 +32,12 @@ Type a keyword once and find every written form of it on the page: Traditional, 
 
 The first install opens a short guide that walks through pinning the icon and running a search.
 
+## Known limitations
+
+- **PDF**: the browser's built-in PDF viewer does not let extensions read the page. Download the file or search the original web page instead.
+- **Browser-internal pages**: `chrome://`, `edge://`, the extension stores and similar pages are off limits.
+- **Local files**: `file://` pages need "Allow access to file URLs" enabled in the extension's settings.
+
 ## Privacy
 
 Nothing is sent anywhere and nothing is collected. Your settings and recent searches stay on this device; recent searches can be turned off and cleared at any time. See the [privacy policy](./PRIVACY-POLICY.md).

@@ -18,6 +18,7 @@ import {
 } from "../../shared/search-history";
 import "../../shared/ui/search-bar.css";
 import "./style.css";
+import { describeUnsupportedPage } from "./page-support";
 
 // ============================================================================
 // State
@@ -366,8 +367,11 @@ async function main(): Promise<void> {
     subscribeToSettings((s) => applyTheme(s.theme));
   });
 
+  let activeTabUrl = "";
+
   try {
     const [tab] = await tabPromise;
+    activeTabUrl = tab?.url ?? "";
     const tabId = tab?.id;
     if (tabId === undefined) {
       showWarningBanner("此頁面不支援擴充功能", false);
@@ -410,18 +414,15 @@ async function main(): Promise<void> {
     port.onDisconnect.addListener(() => {
       if (receivedContentMessage) return;
 
-      const url = tab?.url ?? "";
-      const canReload = /^(https?|file):/i.test(url);
-      showWarningBanner(
-        canReload ? "請重新整理頁面以啟用擴充功能" : "此頁面不支援擴充功能",
-        canReload,
-      );
+      const support = describeUnsupportedPage(activeTabUrl);
+      showWarningBanner(support.message, support.canReload);
     });
 
     sendToContentScript({ type: "get-state" });
     sendToContentScript({ type: "get-selection" });
   } catch {
-    showWarningBanner("請重新整理頁面以啟用擴充功能", true);
+    const support = describeUnsupportedPage(activeTabUrl);
+    showWarningBanner(support.message, support.canReload);
   }
 }
 
