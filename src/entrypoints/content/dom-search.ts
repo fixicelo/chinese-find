@@ -31,7 +31,6 @@ import { getShadowRootOf } from "./shadow-dom";
  */
 export type SearchOptions = {
   matchCase: boolean;
-  useRegex: boolean;
   exactMatch: boolean;
 };
 
@@ -599,28 +598,6 @@ function isRangePainted(range: Range): boolean {
 /** A match located in block-text coordinates, before Range creation. */
 type BlockHit = { start: number; end: number; term: number };
 
-function searchBlockWithRegex(
-  block: Block,
-  regex: RegExp,
-  hits: BlockHit[],
-  maxHits: number,
-): void {
-  regex.lastIndex = 0;
-  let match = regex.exec(block.text);
-  while (match !== null && hits.length < maxHits) {
-    if (!match[0]) {
-      regex.lastIndex++;
-    } else {
-      hits.push({
-        start: match.index,
-        end: match.index + match[0].length,
-        term: 0,
-      });
-    }
-    match = regex.exec(block.text);
-  }
-}
-
 function searchBlockWithKeywords(
   block: Block,
   keywords: string[],
@@ -719,33 +696,20 @@ export async function performSearch(
   }
   if (terms.length === 0 || !document.body) return [];
 
-  const normalize = !options.useRegex && !options.exactMatch;
+  const normalize = !options.exactMatch;
   if (normalize) {
     await ensureSearchMap();
     if (isCancelled()) return [];
   }
 
-  let regex: RegExp | null = null;
-  let searchableKeywords: string[] = [];
-  if (options.useRegex) {
-    const pattern = terms[0];
-    if (pattern === undefined) return [];
-    try {
-      regex = new RegExp(pattern, options.matchCase ? "g" : "gi");
-    } catch (e) {
-      console.error("[ChineseFind] Invalid Regex:", e);
-      return [];
-    }
-  } else {
-    searchableKeywords = terms
-      .map(
-        (term) =>
-          buildSearchable(term, { matchCase: options.matchCase, normalize })
-            .text,
-      )
-      .filter(Boolean);
-    if (searchableKeywords.length === 0) return [];
-  }
+  const searchableKeywords = terms
+    .map(
+      (term) =>
+        buildSearchable(term, { matchCase: options.matchCase, normalize })
+          .text,
+    )
+    .filter(Boolean);
+  if (searchableKeywords.length === 0) return [];
 
   const blocks = await collectBlocks(document.body, onShadowRoot, isCancelled);
   if (blocks === null) return [];
@@ -770,17 +734,13 @@ export async function performSearch(
     }
 
     const hits: BlockHit[] = [];
-    if (regex) {
-      searchBlockWithRegex(block, regex, hits, MAX_CANDIDATE_HITS_PER_BLOCK);
-    } else {
-      searchBlockWithKeywords(
-        block,
-        searchableKeywords,
-        { matchCase: options.matchCase, normalize },
-        hits,
-        MAX_CANDIDATE_HITS_PER_BLOCK,
-      );
-    }
+    searchBlockWithKeywords(
+      block,
+      searchableKeywords,
+      { matchCase: options.matchCase, normalize },
+      hits,
+      MAX_CANDIDATE_HITS_PER_BLOCK,
+    );
 
     // Document order within the block, regardless of which term matched.
     hits.sort((a, b) => a.start - b.start || a.end - b.end || a.term - b.term);

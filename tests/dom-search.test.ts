@@ -14,7 +14,6 @@ import {
 
 const defaultOptions: SearchOptions = {
   matchCase: false,
-  useRegex: false,
   exactMatch: false,
 };
 
@@ -151,14 +150,6 @@ describe("search options", () => {
     document.body.innerHTML = "<p>搜尋 搜寻</p>";
     expect(texts(await search("搜寻", { exactMatch: true }))).toEqual([
       "搜寻",
-    ]);
-  });
-
-  it("supports regex mode on concatenated block text", async () => {
-    document.body.innerHTML = "<p>編號 A12 與 B34</p>";
-    expect(texts(await search("[AB]\\d+", { useRegex: true }))).toEqual([
-      "A12",
-      "B34",
     ]);
   });
 });

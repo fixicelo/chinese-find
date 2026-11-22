@@ -72,7 +72,6 @@ const behavior = {
 function searchOptions(): SearchOptions {
   return {
     matchCase: behavior.matchCase,
-    useRegex: false,
     exactMatch: !behavior.matchVariants,
   };
 }
