@@ -1,5 +1,5 @@
 {
- "$comment": "Generated from Unicode's Unihan database. Do not edit by hand.",
+ "$comment": "Generated from Unicode's Unihan database by a maintainer-local script. Do not edit by hand.",
  "source": "https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip",
  "unicodeVersion": "18.0.0",
  "generatedAt": "2026-09-21",

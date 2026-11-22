@@ -1,9 +1,11 @@
 /**
  * The 繁體／簡體／異體對照表, checked against Unicode's own records.
  *
- * `tests/fixtures/unihan-variants.json` records Unihan's `kSimplifiedVariant`
- * and `kZVariant` fields — the Unicode Consortium's register of
- * which characters are the Simplified and variant forms of which. Every pair
+ * `tests/fixtures/unihan-variants.json` is generated from Unihan's
+ * `kSimplifiedVariant` and `kZVariant` fields — the Unicode Consortium's
+ * register of which characters are the Simplified and variant forms of which.
+ * The refresh script is a maintainer-local tool and is not part of this
+ * repository. Every pair
  * whose characters the shipped data knows about has to fold in the search map:
  * searching either half has to find the other, because that is the whole
  * promise of the extension.
