@@ -183,6 +183,11 @@ async function shoot(view, name, size = {}) {
     deviceScaleFactor: dpr,
     mobile: false,
   });
+  // The surfaces follow the system theme; force light so a run at night does
+  // not produce a dark set while the browser-window shot stays light.
+  await view.send("Emulation.setEmulatedMedia", {
+    features: [{ name: "prefers-color-scheme", value: "light" }],
+  });
   await view.evaluate(`document.fonts.ready.then(() => true)`);
   await sleep(250);
   const { data } = await view.send("Page.captureScreenshot", {
