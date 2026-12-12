@@ -45,7 +45,7 @@ The first install opens a short guide that walks through pinning the icon and ru
 
 ## Privacy
 
-Nothing is sent anywhere and nothing is collected. Your settings and recent searches stay on this device; recent searches can be turned off and cleared at any time. See the [privacy policy](./PRIVACY-POLICY.md).
+Nothing is sent anywhere while you use it, and nothing is collected. Your settings and recent searches stay on this device; recent searches can be turned off and cleared at any time. The one request that leaves the machine happens after you uninstall: the browser opens an optional short survey. See the [privacy policy](./PRIVACY-POLICY.md).
 
 ## Acknowledgements
 

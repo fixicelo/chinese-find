@@ -4,7 +4,7 @@
 
 We neither gather nor retain any form of personal data.
 
-Your chosen settings — highlight colors, search behavior, theme and the shortcut display — are stored either locally or with the corporation linked to the account you are logged into. For more information, please see the following section.
+Your chosen settings — highlight colours, search behaviour, theme and the shortcut display — are stored on this device only. For more information, see the next section.
 
 ## Data Storage
 
