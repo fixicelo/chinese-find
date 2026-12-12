@@ -1,19 +1,48 @@
 import { Menu, type Target } from "../types/messaging";
 
+/** Opens the options page in a regular tab, the route Firefox Android has. */
+async function openOptionsInTab(url: string): Promise<void> {
+  try {
+    await browser.tabs.create({ url, active: true });
+  } catch {
+    // Last resort: the browser's own options route.
+    await browser.runtime.openOptionsPage();
+  }
+}
+
 /**
  * Opens the options page in a window of its own, the way the popup and the
  * side panel do. Calling `openOptionsPage()` directly lands in Chrome's
  * cramped embedded view, so it is only the fallback.
+ *
+ * Firefox Android has no browser windows: the `windows` API is missing or
+ * unusable there, and calling it without a guard throws synchronously, which
+ * used to swallow the welcome page's 開啟設定 click. Use a tab there, as the
+ * extension's own options entry does.
  */
 export function openOptionsWindow(): void {
-  void browser.windows
-    .create({
-      url: browser.runtime.getURL("/options.html"),
-      type: "popup",
-      width: 1024,
-      height: 768,
-    })
-    .catch(() => browser.runtime.openOptionsPage());
+  const url = browser.runtime.getURL("/options.html");
+
+  if (
+    /Android/i.test(navigator.userAgent) ||
+    typeof browser.windows?.create !== "function"
+  ) {
+    void openOptionsInTab(url);
+    return;
+  }
+
+  try {
+    void browser.windows
+      .create({
+        url,
+        type: "popup",
+        width: 1024,
+        height: 768,
+      })
+      .catch(() => openOptionsInTab(url));
+  } catch {
+    void openOptionsInTab(url);
+  }
 }
 
 /**
