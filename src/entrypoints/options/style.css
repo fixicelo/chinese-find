@@ -209,6 +209,17 @@ body {
   font-weight: 600;
   color: var(--fg-muted);
 }
+.card-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.card-action-row .field-desc {
+  margin: 0;
+}
+
 .shortcut-row {
   display: flex;
   align-items: center;

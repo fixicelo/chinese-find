@@ -33,7 +33,7 @@ Type a keyword once and find every written form of it on the page: Traditional, 
 | `F3` or `Ctrl+G` | On the page: next (add `Shift` for previous) |
 | `Esc` | On the page: clear highlights |
 
-The first install opens a short guide that walks through pinning the icon and running a search.
+The first install opens a short guide that walks through pinning the icon and running a search. You can reopen it from the settings page.
 
 ## Known limitations
 

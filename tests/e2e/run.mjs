@@ -716,11 +716,38 @@ async function main() {
            colours: document.querySelectorAll("input[type=color]").length,
            toggles: document.querySelectorAll(".switch input").length,
            keys: document.getElementById("shortcut-keys")?.textContent?.trim(),
+           replay: !!document.getElementById("replay-guide"),
          }))()`,
       );
       equal(state.colours, 6, "colour inputs");
       equal(state.toggles, 8, "toggles");
       assert(state.sections.length >= 5, `only ${state.sections.length} sections`);
+      assert(state.replay, "the options page has no replay-guide control");
+
+      // Close the guide the install opened, so the click below has to open one.
+      await worker.evaluate(
+        `(async () => {
+           const tabs = await chrome.tabs.query({});
+           for (const tab of tabs) {
+             if ((tab.url ?? "").includes("onboarding.html")) {
+               await chrome.tabs.remove(tab.id);
+             }
+           }
+           return true;
+         })()`,
+        true,
+      );
+      await sleep(300);
+      await view.evaluate(`document.getElementById("replay-guide")?.click()`);
+      const reopened = await waitFor(async () =>
+        (await targetList()).find(
+          (item) =>
+            item.type === "page" && item.url.includes("onboarding.html"),
+        ),
+      );
+      assert(reopened, "the replay control did not open the guide");
+      // The guide stays open: the check after this one compares its mock with
+      // the real popup, and it expects the tab the install opened.
       view.socket.close();
       await closeTab(tabId2);
       return `${state.sections.length} sections, ${state.colours} colours, ${state.toggles} toggles, shortcut "${state.keys}"`;

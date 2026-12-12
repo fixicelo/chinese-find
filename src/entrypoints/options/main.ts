@@ -203,6 +203,17 @@ if (app) {
             </div>
             <p class="field-desc" id="shortcut-status"></p>
           </section>
+
+          <section class="options-card card-wide">
+            <div class="card-head">
+              <h2 class="card-title">新手導覽</h2>
+              <p class="card-intro">釘選圖示、試一次搜尋，第一次使用時的步驟都在導覽裡。</p>
+            </div>
+            <div class="card-action-row">
+              <span class="field-desc">看過也可以再看一次。</span>
+              <button class="button" type="button" id="replay-guide">重看導覽</button>
+            </div>
+          </section>
     </div>
   `;
 }
@@ -238,6 +249,7 @@ const dom = {
   locatePulse: document.querySelector<HTMLInputElement>("#locate-pulse"),
   clearHistory: document.querySelector<HTMLButtonElement>("#clear-history"),
   openShortcuts: document.querySelector<HTMLButtonElement>("#open-shortcuts"),
+  replayGuide: document.querySelector<HTMLButtonElement>("#replay-guide"),
   shortcutKeys: document.querySelector<HTMLElement>("#shortcut-keys"),
   shortcutStatus: document.querySelector<HTMLElement>("#shortcut-status"),
   swatchChips: new Map<string, HTMLElement>(
@@ -448,6 +460,14 @@ function setupListeners() {
       showSaveStatus("還原失敗！", true);
     }
   });
+  dom.replayGuide?.addEventListener("click", () => {
+    void browser.tabs.create({
+      url: browser.runtime.getURL(
+        "/onboarding.html" as Parameters<typeof browser.runtime.getURL>[0],
+      ),
+    });
+  });
+
   dom.openShortcuts?.addEventListener("click", async () => {
     // Firefox refuses tabs.create for privileged about: pages; it has a
     // dedicated API instead (Firefox 137+). Feature-detect it first so
