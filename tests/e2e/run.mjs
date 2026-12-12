@@ -900,6 +900,171 @@ async function main() {
       return `${compared - 1} properties identical, text within ${widthGap.toFixed(2)}px`;
     });
 
+    await check("the popup fits a phone-width panel", async () => {
+      // Firefox Android gives the popup the screen (or the extension panel),
+      // not the 392px the desktop window gets. The layout must not scroll
+      // sideways, and the search field must keep its room by moving the
+      // actions under it. The Android UA also has no sidebar to open.
+      const before = new Set(
+        (await targetList())
+          .filter((item) => item.url.includes("popup.html"))
+          .map((item) => item.id),
+      );
+      const id = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("popup.html"))}, active: true })).id)()`,
+        true,
+      );
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) =>
+            item.type === "page" &&
+            item.url.includes("popup.html") &&
+            !before.has(item.id),
+        ),
+      );
+      assert(target, "no popup target appeared");
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Page.enable");
+      await view.send("Runtime.enable");
+      await view.send("Emulation.setDeviceMetricsOverride", {
+        width: 360,
+        height: 780,
+        deviceScaleFactor: 2,
+        mobile: true,
+      });
+      await view.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 5,
+      });
+      await view.send("Emulation.setUserAgentOverride", {
+        userAgent:
+          "Mozilla/5.0 (Android 14; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0",
+        platform: "Linux armv8l",
+      });
+      await view.send("Page.reload", { ignoreCache: true });
+      await waitFor(() =>
+        view.evaluate(
+          `document.documentElement.classList.contains("search-bar-compact")`,
+        ),
+      );
+
+      const layout = JSON.parse(
+        await view.evaluate(
+          `JSON.stringify((() => {
+             const field = document.querySelector(".search-input").getBoundingClientRect();
+             const actions = document.querySelector(".input-actions").getBoundingClientRect();
+             const sidebar = document.getElementById("popup-sidebar");
+             return {
+               overflow:
+                 document.documentElement.scrollWidth -
+                 document.documentElement.clientWidth,
+               compact: document.documentElement.classList.contains("search-bar-compact"),
+               actionsBelow: actions.top >= field.bottom - 1,
+               fieldWidth: field.width,
+               sidebarDisplay: sidebar ? getComputedStyle(sidebar).display : "missing",
+             };
+           })())`,
+        ),
+      );
+      view.socket.close();
+      await closeTab(id);
+
+      equal(layout.overflow, 0, "horizontal overflow");
+      assert(layout.compact, "the two-row layout did not switch on");
+      assert(layout.actionsBelow, "the action cluster did not move under the field");
+      assert(
+        layout.fieldWidth >= 280,
+        `the query field is only ${layout.fieldWidth}px wide`,
+      );
+      equal(layout.sidebarDisplay, "none", "sidebar button");
+
+      return `no overflow at 360px, query ${Math.round(layout.fieldWidth)}px, sidebar hidden`;
+    });
+
+    await check("the guide adapts to Firefox Android", async () => {
+      // The first-run guide is written for a desktop browser. On Android it
+      // must drop the toolbar/pin/sidebar steps and the keyboard tour.
+      const before = new Set(
+        (await targetList())
+          .filter((item) => item.url.includes("onboarding.html"))
+          .map((item) => item.id),
+      );
+      const id = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("onboarding.html"))}, active: true })).id)()`,
+        true,
+      );
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) =>
+            item.type === "page" &&
+            item.url.includes("onboarding.html") &&
+            !before.has(item.id),
+        ),
+      );
+      assert(target, "no guide target appeared");
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Page.enable");
+      await view.send("Runtime.enable");
+      await view.send("Emulation.setDeviceMetricsOverride", {
+        width: 360,
+        height: 800,
+        deviceScaleFactor: 2,
+        mobile: true,
+      });
+      await view.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 5,
+      });
+      await view.send("Emulation.setUserAgentOverride", {
+        userAgent:
+          "Mozilla/5.0 (Android 14; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0",
+        platform: "Linux armv8l",
+      });
+      await view.send("Page.reload", { ignoreCache: true });
+      await waitFor(() =>
+        view.evaluate(
+          `document.documentElement.classList.contains("is-android-firefox")`,
+        ),
+      );
+
+      const page = JSON.parse(
+        await view.evaluate(
+          `JSON.stringify((() => {
+             const guide = document.getElementById("android-guide");
+             const steps = document.getElementById("steps");
+             const footer = document.querySelector(".onboarding-footer");
+             const sidebarCard = [...document.querySelectorAll(".feature-card")]
+               .find((card) => card.textContent.includes("側邊欄完整列表"));
+             const convert = document.querySelector(".android-convert");
+             const style = (el) => el ? getComputedStyle(el).display : "missing";
+             return {
+               overflow:
+                 document.documentElement.scrollWidth -
+                 document.documentElement.clientWidth,
+               android: document.documentElement.classList.contains("is-android-firefox"),
+               guide: guide ? !guide.hidden && style(guide) : "missing",
+               steps: style(steps),
+               footer: footer ? getComputedStyle(footer).position : "missing",
+               sidebar: sidebarCard ? style(sidebarCard) : "missing",
+               convert: style(convert),
+             };
+           })())`,
+        ),
+      );
+      view.socket.close();
+      await closeTab(id);
+
+      equal(page.overflow, 0, "horizontal overflow");
+      assert(page.android, "Android guide branch did not activate");
+      equal(page.guide, "block", "Android guide card");
+      equal(page.steps, "none", "desktop steps");
+      equal(page.footer, "static", "footer position");
+      equal(page.sidebar, "none", "sidebar feature card");
+      equal(page.convert, "grid", "phone conversion mock");
+
+      return "phone steps shown, desktop steps and sidebar card hidden, footer not sticky";
+    });
+
     await check("both surfaces show the same recent searches, 清除 included", async () => {
       // The block is built by src/shared/recent-searches.ts, so the two
       // surfaces cannot drift apart again — the side panel used to be unable
