@@ -185,7 +185,17 @@ export function registerMessaging(): void {
             break;
           }
           case "convert-page": {
-            const result = await convertPageAndRefresh(msg.target);
+            const target = msg.target;
+            // Anything else used to fall through to the conversion tables as
+            // "not simplified", i.e. a silent convert-to-traditional.
+            if (target !== Target.Traditional && target !== Target.Simplified) {
+              console.error(
+                "[ChineseFind] Ignoring convert-page with an unknown target:",
+                target,
+              );
+              break;
+            }
+            const result = await convertPageAndRefresh(target);
             port.postMessage({
               type: "conversion",
               canUndo: canUndoPageConversion(),
