@@ -14,7 +14,10 @@ import { createRecentSearches } from "../../shared/recent-searches";
 import "../../shared/ui/search-bar.css";
 import "../../shared/ui/recent-searches.css";
 import "./style.css";
+import { watchSearchBarLayout } from "../../shared/ui/search-bar-layout";
 import { describeUnsupportedPage } from "./page-support";
+
+watchSearchBarLayout();
 
 // ============================================================================
 // State
@@ -46,6 +49,42 @@ const counter = document.getElementById("popup-counter");
 const clearButton = document.getElementById("popup-clear");
 const hint = document.querySelector<HTMLElement>(".popup-hint");
 const undoConversionButton = document.getElementById("popup-convert-undo");
+const sidebarButton = document.getElementById("popup-sidebar");
+
+/**
+ * Touch devices have no Enter/Shift+Enter/Esc, so the hint below has to name
+ * the buttons that are actually on screen. A pointer query is more reliable
+ * than sniffing the platform: a phone and a touchscreen laptop both lack a
+ * hardware keyboard's reach, and Firefox Android's UA is not the only mobile
+ * engine this runs in.
+ */
+const hasFinePointer = window.matchMedia(
+  "(hover: hover) and (pointer: fine)",
+).matches;
+
+type SidebarApis = {
+  sidePanel?: { open?: (options?: { tabId?: number }) => Promise<void> };
+  sidebarAction?: { open?: () => Promise<void> };
+};
+
+/**
+ * Which sidebar surface this browser can open, if any. Firefox Android has
+ * no sidebar at all, and Chrome's sidePanel is a desktop-only surface; the
+ * namespace may still be present there, so the platform is checked too.
+ */
+function sidebarApi(): "sidePanel" | "sidebarAction" | null {
+  if (/Android/i.test(navigator.userAgent)) return null;
+
+  const apis = browser as unknown as SidebarApis;
+  if (typeof apis.sidePanel?.open === "function") return "sidePanel";
+  if (typeof apis.sidebarAction?.open === "function") return "sidebarAction";
+  return null;
+}
+
+// Do not offer a button that can only answer "not supported".
+if (sidebarButton !== null && sidebarApi() === null) {
+  sidebarButton.hidden = true;
+}
 
 /**
  * The recent-search block. The side panel renders the same component, so a
@@ -145,31 +184,29 @@ document
   .getElementById("popup-options")
   ?.addEventListener("click", openOptionsWindow);
 
-document.getElementById("popup-sidebar")?.addEventListener("click", async () => {
-  const sidePanel = (
-    browser as unknown as {
-      sidePanel?: { open?: (options?: { tabId?: number }) => Promise<void> };
-    }
-  ).sidePanel;
-  const sidebarAction = (
-    browser as unknown as { sidebarAction?: { open?: () => Promise<void> } }
-  ).sidebarAction;
+sidebarButton?.addEventListener("click", async () => {
+  const support = sidebarApi();
+  const apis = browser as unknown as SidebarApis;
 
   try {
-    if (typeof sidePanel?.open === "function") {
+    if (support === "sidePanel" && typeof apis.sidePanel?.open === "function") {
       const [tab] = await browser.tabs.query({
         active: true,
         currentWindow: true,
       });
       if (tab?.id === undefined) {
-        await sidePanel.open();
+        await apis.sidePanel.open();
       } else {
-        await sidePanel.open({ tabId: tab.id });
+        await apis.sidePanel.open({ tabId: tab.id });
       }
-    } else if (typeof sidebarAction?.open === "function") {
-      await sidebarAction.open();
+    } else if (
+      support === "sidebarAction" &&
+      typeof apis.sidebarAction?.open === "function"
+    ) {
+      await apis.sidebarAction.open();
     } else {
-      alert("此瀏覽器不支援側邊欄");
+      // The button is hidden where this can happen; keep the guard for
+      // browsers whose API appears after the popup has already opened.
       return;
     }
     window.close();
@@ -224,7 +261,9 @@ function updateHint(count: number): void {
   const prefix = limits.length > 0 ? `${limits.join(" · ")} · ` : "";
 
   if (count > 0) {
-    hint.textContent = `${prefix}Enter 下一個 · Shift+Enter 上一個 · Esc 清除`;
+    hint.textContent = hasFinePointer
+      ? `${prefix}Enter 下一個 · Shift+Enter 上一個 · Esc 清除`
+      : `${prefix}用 ↑ ↓ 切換結果`;
   } else if (count === 0) {
     const frameNote =
       lastFrameCount > 0 ? " · 部分跨網域嵌入框未搜尋" : "";
@@ -233,7 +272,9 @@ function updateHint(count: number): void {
         ? `${limits.join(" · ")} · 找不到結果${frameNote}`
         : `找不到結果${frameNote} · 可嘗試其他關鍵字`;
   } else {
-    hint.textContent = "空格分隔多詞 · Enter 搜尋";
+    hint.textContent = hasFinePointer
+      ? "空格分隔多詞 · Enter 搜尋"
+      : "空格分隔多詞";
   }
 }
 
@@ -304,6 +345,10 @@ function applyTheme(theme: Theme): void {
 // ============================================================================
 
 async function main(): Promise<void> {
+  // The markup ships the keyboard wording; touch devices need the pointer
+  // variant before the first search, not after it is cleared.
+  updateHint(-1);
+
   // Keep the popup interactive immediately; browser API latency should not
   // delay input focus or first use.
   if (input) {

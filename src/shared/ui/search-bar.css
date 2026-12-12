@@ -19,6 +19,14 @@
   gap: 6px;
 }
 
+/* `hidden` is used on the clear button and the counter. The display rules
+   below are author styles and would otherwise win over the browser's
+   `[hidden] { display: none }`, which is how an empty field ended up showing
+   a permanent ×. */
+[hidden] {
+  display: none !important;
+}
+
 .input-wrapper {
   position: relative;
   display: flex;
@@ -137,4 +145,56 @@ html.theme-dark .input-action-btn:hover {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+/* Phone widths, and any narrow side panel. One row cannot work here: the
+   field's 176px right padding exists for the action cluster, and at 360px it
+   leaves the query a few characters. The cluster moves to a second row and
+   the field takes the full width; the clear button stays over the field.
+   `watchSearchBarLayout` puts the class on <html>; the guide's history mock
+   puts it inside its shadow root, where the same rules apply. */
+.search-bar-compact .input-wrapper {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.search-bar-compact .search-input {
+  flex: 1 0 100%;
+  height: 40px;
+  padding: 0 42px 0 12px;
+}
+
+.search-bar-compact .input-actions {
+  position: static;
+  flex: 1 0 100%;
+  justify-content: flex-end;
+}
+
+.search-bar-compact .input-actions .input-clear {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+}
+
+.search-bar-compact .input-counter {
+  margin-right: auto;
+}
+
+/* Decoration, and the second row needs the width on a phone. */
+.search-bar-compact .input-divider {
+  display: none;
+}
+
+.search-bar-compact .input-action-btn {
+  width: 34px;
+  height: 34px;
+}
+
+.search-bar-compact .search-bar > .button.icon-button {
+  align-self: flex-start;
+  margin-top: 4px;
+  width: 32px;
+  height: 32px;
 }

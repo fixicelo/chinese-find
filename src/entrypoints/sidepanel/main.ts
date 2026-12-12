@@ -9,8 +9,11 @@ import type {
   SearchResultsPayload,
 } from "../../types/messaging";
 import { openOptionsWindow } from "../../shared/utils";
+import { watchSearchBarLayout } from "../../shared/ui/search-bar-layout";
 import type { SearchInputController } from "../../shared/search-input";
 import { addSearchHistory } from "../../shared/search-history";
+
+watchSearchBarLayout();
 
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 let connectionGeneration = 0;

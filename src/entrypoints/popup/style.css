@@ -114,7 +114,11 @@ body {
   font-family: var(--font-sans);
   background: var(--bg);
   color: var(--fg-default);
+  /* Firefox sizes the popup to the body's preferred width; on a phone the
+     screen (or Firefox's extension panel) is narrower than 392px, and a fixed
+     width was simply clipped. `100%` lets the panel win. */
   width: 392px;
+  max-width: 100%;
 }
 
 .popup-shell {
@@ -140,18 +144,6 @@ body {
   border-radius: 4px;
   background: var(--bg-input);
   color: var(--fg-default);
-}
-
-.input-nav {
-  display: flex;
-  gap: 2px;
-}
-
-.input-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--border);
-  margin: 0 4px;
 }
 
 .actions-grid {
