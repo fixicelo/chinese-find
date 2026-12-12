@@ -111,10 +111,18 @@ export default defineConfig({
           description: "開啟繁簡易搜",
         },
     },
-    // Content scripts fetch the conversion tables on demand.
+    // Content scripts fetch the conversion tables on demand. In MV3 the
+    // tables are served through a per-session dynamic URL, so a website cannot
+    // probe the static path to fingerprint the extension.
     web_accessible_resources:
       manifestVersion === 2
         ? ["char-data/*.json"]
-        : [{ resources: ["char-data/*.json"], matches: ["<all_urls>"] }],
+        : [
+            {
+              resources: ["char-data/*.json"],
+              matches: ["<all_urls>"],
+              use_dynamic_url: true,
+            },
+          ],
   }),
 });
