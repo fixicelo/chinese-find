@@ -13,7 +13,22 @@ type ChromeDom = {
   };
 };
 
-export function getShadowRootOf(element: Element): ShadowRoot | null {
+/**
+ * Results of the escape hatches, so a page is not asked about every element
+ * again on each keystroke. The search re-walks the whole DOM per search, and
+ * the escape hatch is a browser-native call per element.
+ *
+ * Only *negative* results are cached, plus the roots themselves through the
+ * element's lifetime: a root cannot be replaced once attached, and an element
+ * that gained one later is caught by the cheap `shadowRoot` check first.
+ */
+const shadowRootCache = new WeakMap<Element, ShadowRoot | null>();
+
+function readOpenShadowRoot(element: Element): ShadowRoot | null {
+  return element.shadowRoot;
+}
+
+function readClosedShadowRoot(element: Element): ShadowRoot | null {
   const chromeDom = (globalThis as { chrome?: ChromeDom }).chrome?.dom;
   if (chromeDom?.openOrClosedShadowRoot) {
     try {
@@ -27,5 +42,19 @@ export function getShadowRootOf(element: Element): ShadowRoot | null {
   const geckoRoot = (
     element as Element & { openOrClosedShadowRoot?: ShadowRoot | null }
   ).openOrClosedShadowRoot;
-  return geckoRoot ?? element.shadowRoot;
+  return geckoRoot ?? null;
+}
+
+export function getShadowRootOf(element: Element): ShadowRoot | null {
+  // Open roots are free to read, and this also catches a root attached after
+  // the negative result below was cached.
+  const open = readOpenShadowRoot(element);
+  if (open) return open;
+
+  const cached = shadowRootCache.get(element);
+  if (cached !== undefined) return cached;
+
+  const root = readClosedShadowRoot(element);
+  shadowRootCache.set(element, root);
+  return root;
 }
