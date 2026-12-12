@@ -198,7 +198,7 @@ describe("limits and cancellation", () => {
 
   it("reports a capped search when the walk stopped early", async () => {
     document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES + 500)}</p>`;
-    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const stats = { capped: false, terms: 0, requestedTerms: 0, candidateHits: 0 };
     const matches = await performSearch(
       ["x"],
       defaultOptions,
@@ -215,7 +215,7 @@ describe("limits and cancellation", () => {
 
   it("does not report a cap when the whole page was searched", async () => {
     document.body.innerHTML = "<p>x x</p>";
-    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const stats = { capped: false, terms: 0, requestedTerms: 0, candidateHits: 0 };
     await performSearch(["x"], defaultOptions, () => false, undefined, stats);
 
     expect(stats.capped).toBe(false);
@@ -223,7 +223,7 @@ describe("limits and cancellation", () => {
 
   it("does not report a cap when the last match lands exactly on the limit", async () => {
     document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES)}</p>`;
-    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const stats = { capped: false, terms: 0, requestedTerms: 0, candidateHits: 0 };
     const matches = await performSearch(
       ["x"],
       defaultOptions,
@@ -238,7 +238,7 @@ describe("limits and cancellation", () => {
 
   it("reports how many distinct terms were requested and searched", async () => {
     document.body.innerHTML = "<p>一二三四五六</p>";
-    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const stats = { capped: false, terms: 0, requestedTerms: 0, candidateHits: 0 };
     await performSearch(
       ["一", "二", "三", "四", "五", "六"],
       defaultOptions,
@@ -597,5 +597,70 @@ describe("duplicate copies", () => {
       '<header style="position:fixed;top:0"><p>排行排行</p></header>';
 
     expect(texts(await search("排行"))).toEqual(["排行", "排行"]);
+  });
+});
+
+describe("hidden documents", () => {
+  function hideDocument(): void {
+    Object.defineProperty(document, "hidden", {
+      configurable: true,
+      value: true,
+    });
+  }
+
+  function restoreDocument(): void {
+    delete (document as { hidden?: unknown }).hidden;
+  }
+
+  function zeroRects(): () => void {
+    const original = Range.prototype.getClientRects;
+    Range.prototype.getClientRects = function getClientRects(): DOMRectList {
+      const list = [new DOMRect(0, 0, 0, 0)] as unknown as DOMRectList;
+      (list as unknown as { item: (i: number) => DOMRect | null }).item = (
+        i: number,
+      ) => (i === 0 ? new DOMRect(0, 0, 0, 0) : null);
+      return list;
+    };
+    return () => {
+      Range.prototype.getClientRects = original;
+    };
+  }
+
+  it("counts CSS-visible text when painted geometry is unavailable", async () => {
+    document.body.innerHTML = "<p>如果</p>";
+    hideDocument();
+    const restoreRects = zeroRects();
+    try {
+      expect(texts(await search("如果"))).toEqual(["如果"]);
+    } finally {
+      restoreRects();
+      restoreDocument();
+    }
+  });
+
+  it("can retry without painted geometry when it is unavailable", async () => {
+    document.body.innerHTML = "<p>如果</p>";
+    const restoreRects = zeroRects();
+    try {
+      expect(await search("如果")).toEqual([]);
+      expect(
+        texts(await search("如果", { ignorePaintedGeometry: true })),
+      ).toEqual(["如果"]);
+    } finally {
+      restoreRects();
+    }
+  });
+
+  it("still skips display:none content while the document is hidden", async () => {
+    document.body.innerHTML =
+      '<p style="display:none">如果</p><p>如果</p>';
+    hideDocument();
+    const restoreRects = zeroRects();
+    try {
+      expect(texts(await search("如果"))).toEqual(["如果"]);
+    } finally {
+      restoreRects();
+      restoreDocument();
+    }
   });
 });

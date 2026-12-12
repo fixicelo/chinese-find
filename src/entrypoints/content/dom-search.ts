@@ -39,6 +39,12 @@ import { getShadowRootOf } from "./shadow-dom";
 export type SearchOptions = {
   matchCase: boolean;
   exactMatch: boolean;
+  /**
+   * Skip the painted-geometry check. Android can report zero-sized range
+   * rects while the page is occluded, even when CSS says the text is visible.
+   * CSS hiding is still honoured.
+   */
+  ignorePaintedGeometry?: boolean;
 };
 
 /** Hard cap on collected visible matches to bound memory and layout work. */
@@ -65,6 +71,8 @@ export type SearchStats = {
   terms: number;
   /** Number of distinct, non-empty terms the caller supplied. */
   requestedTerms: number;
+  /** Text candidates found, before the painted-visibility filter. */
+  candidateHits: number;
 };
 
 /**
@@ -662,12 +670,29 @@ function isInsideHiddenFrame(doc: Document): boolean {
   return false;
 }
 
-function isRangePainted(range: Range): boolean {
+function isRangePainted(
+  range: Range,
+  ignoreGeometry = false,
+): boolean {
   try {
     const container = range.commonAncestorContainer;
     if (isCssHidden(container)) return false;
     if (container.ownerDocument !== document && isInsideHiddenFrame(container.ownerDocument ?? document)) {
       return false;
+    }
+
+    if (ignoreGeometry) return true;
+
+    // A backgrounded or occluded document has no reliable painted geometry.
+    // Firefox Android reports zero-sized (not missing) range rects while the
+    // extension popup covers the page, which made every match look unpainted;
+    // the CSS checks above are still trustworthy, so do not drop the text.
+    if (
+      document.hidden ||
+      window.innerWidth === 0 ||
+      window.innerHeight === 0
+    ) {
+      return true;
     }
 
     let sawRect = false;
@@ -993,7 +1018,7 @@ export async function performSearch(
       candidateHitCount++;
 
       const range = createBlockRange(block, hit.start, hit.end);
-      if (range && isRangePainted(range)) {
+      if (range && isRangePainted(range, options.ignorePaintedGeometry)) {
         // The cap only truncates when another painted match follows it. The
         // last match of a page can land exactly on the limit, and calling that
         // "capped" told the UI results were missing when none were.
@@ -1039,6 +1064,9 @@ export async function performSearch(
     if (capped) break;
   }
 
-  if (stats) stats.capped = capped;
+  if (stats) {
+    stats.capped = capped;
+    stats.candidateHits = candidateHitCount;
+  }
   return dedupeDuplicateCopies(pending);
 }

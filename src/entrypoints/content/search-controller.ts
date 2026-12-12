@@ -287,12 +287,13 @@ async function initSearchController(): Promise<void> {
     true,
   );
 
-  // Catch up on mutations that were skipped while the tab was hidden.
+  // Catch up on mutations that were skipped while the tab was hidden, and
+  // re-filter once real geometry exists again: the hidden-document search
+  // above deliberately trusts CSS alone.
   document.addEventListener("visibilitychange", () => {
-    if (!document.hidden && pendingHiddenRefresh) {
-      pendingHiddenRefresh = false;
-      if (currentKeyword) void runSearch(true);
-    }
+    if (document.hidden) return;
+    pendingHiddenRefresh = false;
+    if (currentKeyword) void runSearch(true);
   });
 
   // Overlay fallback only: engine-painted highlights track layout natively.
@@ -579,14 +580,38 @@ async function runSearch(isAutomatic = false): Promise<void> {
     capped: false,
     terms: 0,
     requestedTerms: 0,
+    candidateHits: 0,
   };
-  const newMatches = await performSearch(
-    behavior.multiTerm ? parseSearchTerms(keyword) : [keyword.trim()],
-    searchOptions(),
+  const terms = behavior.multiTerm
+    ? parseSearchTerms(keyword)
+    : [keyword.trim()];
+  const options = searchOptions();
+  let newMatches = await performSearch(
+    terms,
+    options,
     () => generation !== searchGeneration,
     observeShadowRoot,
     stats,
   );
+
+  // Android may render the page without usable range geometry while the
+  // extension panel is open. If text candidates existed but every one was
+  // filtered as unpainted, retry by CSS visibility alone rather than telling
+  // the user the page has no match.
+  if (
+    newMatches.length === 0 &&
+    stats.candidateHits > 0 &&
+    /Android/i.test(navigator.userAgent) &&
+    generation === searchGeneration
+  ) {
+    newMatches = await performSearch(
+      terms,
+      { ...options, ignorePaintedGeometry: true },
+      () => generation !== searchGeneration,
+      observeShadowRoot,
+      stats,
+    );
+  }
 
   if (generation !== searchGeneration) return;
 
