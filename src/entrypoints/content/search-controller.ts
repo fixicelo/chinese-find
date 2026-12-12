@@ -47,6 +47,12 @@ let searchGeneration = 0;
 let lastSearchCapped = false;
 /** Set when the query had more distinct terms than MAX_TERMS. */
 let lastTermLimitHit = false;
+/**
+ * Unreachable-frame count for the last search. Walking every document's
+ * frames is only worth doing once per search, not on every state broadcast
+ * (each navigation and each observer refresh asks for it).
+ */
+let lastFrameCount = 0;
 /** Full settings, kept for regenerating frame highlight styles. */
 let currentSettings: UserSettings = DEFAULT_SETTINGS;
 
@@ -402,7 +408,7 @@ export function getSearchState(): {
     index: currentIndex,
     capped: lastSearchCapped,
     termLimitHit: lastTermLimitHit,
-    frameCount: countFrames(),
+    frameCount: lastFrameCount,
   };
 }
 
@@ -452,7 +458,7 @@ export function getSearchResults(
     truncated: end < matches.length,
     capped: lastSearchCapped,
     termLimitHit: lastTermLimitHit,
-    frameCount: countFrames(),
+    frameCount: lastFrameCount,
   };
 }
 
@@ -487,6 +493,7 @@ export function clearSearch(): void {
   pendingHiddenRefresh = false;
   lastSearchCapped = false;
   lastTermLimitHit = false;
+  lastFrameCount = 0;
   clearHighlightViews();
   stopDomObserver();
   hideResultHud();
@@ -551,6 +558,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
     searchGeneration++;
     lastSearchCapped = false;
     lastTermLimitHit = false;
+    lastFrameCount = 0;
     clearHighlightViews();
     stopDomObserver();
     hideResultHud();
@@ -584,6 +592,7 @@ async function runSearch(isAutomatic = false): Promise<void> {
 
   lastSearchCapped = stats.capped;
   lastTermLimitHit = stats.requestedTerms > stats.terms;
+  lastFrameCount = countFrames();
   matches = newMatches;
   if (matches.length > 0) {
     if (isAutomatic) {

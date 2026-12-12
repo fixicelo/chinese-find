@@ -142,6 +142,7 @@ describe("incremental highlight rendering", () => {
 describe("frame reporting", () => {
   it("counts the frames whose content is out of search scope", async () => {
     await ensureSearchController();
+    clearSearch();
     const iframe = document.createElement("iframe");
     const crossOrigin = document.createElement("iframe");
     Object.defineProperty(crossOrigin, "contentDocument", {
@@ -151,9 +152,25 @@ describe("frame reporting", () => {
     document.body.append(iframe, crossOrigin);
     try {
       // The empty same-origin iframe is searchable; the cross-origin one is
-      // reported so a zero-result page can explain the gap.
+      // reported so a zero-result page can explain the gap. The count is
+      // taken when a search finishes, not on every state read.
+      mocks.beginSearch();
+      const search = applySearchKeyword("兔");
+      mocks.resolveSearch([
+        {
+          range: {
+            startContainer: { ownerDocument: document },
+          } as unknown as Range,
+          term: 0,
+          snippet: "",
+          highlights: [],
+        },
+      ]);
+      await search;
+
       expect(getSearchState().frameCount).toBe(1);
     } finally {
+      clearSearch();
       iframe.remove();
       crossOrigin.remove();
     }
