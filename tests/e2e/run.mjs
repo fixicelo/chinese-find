@@ -834,6 +834,82 @@ async function main() {
       return `${compared - 1} properties identical, text within ${widthGap.toFixed(2)}px`;
     });
 
+    await check("both surfaces show the same recent searches, 清除 included", async () => {
+      // The block is built by src/shared/recent-searches.ts, so the two
+      // surfaces cannot drift apart again — the side panel used to be unable
+      // to clear the list the popup could empty in one go.
+      await worker.evaluate(
+        `chrome.storage.local.set({ chineseFindRecentSearches: [
+           { query: "線", createdAt: 1 },
+           { query: "兔子", createdAt: 2 },
+         ] }).then(() => true)`,
+        true,
+      );
+
+      const open = async (page) => {
+        const id = await worker.evaluate(
+          `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url(page))}, active: true })).id)()`,
+          true,
+        );
+        const target = await waitFor(async () =>
+          (await targetList()).find(
+            (item) => item.type === "page" && item.url.includes(page),
+          ),
+        );
+        const view = await attach(target.webSocketDebuggerUrl);
+        await view.send("Runtime.enable");
+        await waitFor(() =>
+          view.evaluate(`document.querySelector(".recent-clear") !== null`),
+        );
+        return { id, view };
+      };
+
+      const probe = (view) =>
+        view
+          .evaluate(
+            `(() => {
+               const style = (el, props) =>
+                 Object.fromEntries(props.map((p) => [p, getComputedStyle(el)[p]]));
+               const block = document.querySelector(".recent-searches");
+               const clear = block?.querySelector(".recent-clear");
+               const chip = block?.querySelector(".recent-item");
+               return JSON.stringify({
+                 visible: block !== null && block !== undefined,
+                 title: block?.querySelector(".recent-header span")?.textContent,
+                 clear: clear?.textContent,
+                 clearLabel: clear?.getAttribute("aria-label"),
+                 chips: [...(block?.querySelectorAll(".recent-query") ?? [])].map((n) => n.textContent),
+                 header: style(block.querySelector(".recent-header"), ["fontSize","color","justifyContent"]),
+                 chip: style(chip, ["borderRadius","paddingTop","paddingLeft","fontSize","backgroundColor"]),
+               });
+             })()`,
+          )
+          .then(JSON.parse);
+
+      const popup = await open("popup.html");
+      const side = await open("sidepanel.html");
+      const a = await probe(popup.view);
+      const b = await probe(side.view);
+      popup.view.socket.close();
+      side.view.socket.close();
+      await closeTab(popup.id);
+      await closeTab(side.id);
+
+      assert(a.visible && b.visible, "a surface did not show the recent searches");
+      equal(a.title, b.title, "the block title");
+      equal(a.clear, "清除", "the popup's clear control");
+      equal(b.clear, "清除", "the side panel's clear control");
+      equal(a.clearLabel, b.clearLabel, "the clear control's label");
+      equal(a.chips.join(","), b.chips.join(","), "the chips");
+      equal(
+        JSON.stringify(a.header),
+        JSON.stringify(b.header),
+        "the header styles",
+      );
+      equal(JSON.stringify(a.chip), JSON.stringify(b.chip), "the chip styles");
+      return `both show 「${a.chips.join("」「")}」 with 清除`;
+    });
+
     await check("the guide's popup mock matches the real popup", async () => {
       // The mock inlines the same stylesheet the popup uses, but it renders in
       // a shadow root on a different page, so anything the component borrows

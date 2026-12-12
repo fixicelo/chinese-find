@@ -240,72 +240,6 @@ body {
   display: none;
 }
 
-.recent-searches {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border);
-}
-
-.recent-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-  color: var(--fg-muted);
-  font-size: 11px;
-}
-
-.recent-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.recent-item {
-  max-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-input);
-  color: var(--fg-default);
-  padding: 3px 8px;
-  font-size: 11px;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-item:hover {
-  border-color: var(--brand-color);
-  color: var(--brand-color);
-}
-
-.recent-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.recent-query {
-  border: none;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  padding: 0;
-}
-.recent-remove {
-  border: none;
-  background: none;
-  color: var(--fg-muted);
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1;
-  padding: 0 2px;
-}
-.recent-remove:hover {
-  color: var(--destructive-color);
-}
-
 .popup-shell {
   padding: 14px 14px 12px;
 }
@@ -319,6 +253,10 @@ body {
   margin-top: 12px;
 }
 
+/* The block itself is shared with the side panel; this rule only places it
+   inside the popup, under the field and above the conversion buttons. */
 .recent-searches {
   margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
 }

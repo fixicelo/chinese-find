@@ -9,14 +9,10 @@ import {
   createSearchInputController,
   type SearchInputController,
 } from "../../shared/search-input";
-import {
-  addSearchHistory,
-  clearSearchHistory,
-  getSearchHistory,
-  removeSearchHistory,
-  type SearchHistoryEntry,
-} from "../../shared/search-history";
+import { addSearchHistory } from "../../shared/search-history";
+import { createRecentSearches } from "../../shared/recent-searches";
 import "../../shared/ui/search-bar.css";
+import "../../shared/ui/recent-searches.css";
 import "./style.css";
 import { describeUnsupportedPage } from "./page-support";
 
@@ -30,8 +26,6 @@ let lastSearchedKeyword = "";
 /** Port to the content script. Used for all search/navigate communication. */
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 
-/** Recent queries stored locally in this browser profile. */
-let recentSearches: SearchHistoryEntry[] = [];
 let searchInput: SearchInputController | null = null;
 let lastSearchCount = 0;
 /** True when the content script stopped at a result cap before the page end. */
@@ -50,11 +44,26 @@ let historyCandidate = "";
 const input = document.getElementById("popup-query") as HTMLInputElement | null;
 const counter = document.getElementById("popup-counter");
 const clearButton = document.getElementById("popup-clear");
-const recentContainer = document.getElementById("popup-recent");
-const recentList = document.getElementById("popup-recent-list");
-const recentClear = document.getElementById("popup-recent-clear");
 const hint = document.querySelector<HTMLElement>(".popup-hint");
 const undoConversionButton = document.getElementById("popup-convert-undo");
+
+/**
+ * The recent-search block. The side panel renders the same component, so a
+ * control added here does not have to be copied there.
+ */
+const recentSearches = createRecentSearches({
+  host:
+    document.getElementById("popup-recent") ?? document.createElement("div"),
+  isIdle: () =>
+    (input?.value.trim().length ?? 0) === 0 &&
+    lastSearchedKeyword.length === 0,
+  onSelect: (query) => {
+    if (input === null) return;
+    searchInput?.syncQuery(query, true);
+    input.focus();
+    handleSearch(true);
+  },
+});
 
 const THEME_CACHE_KEY = "chineseFindTheme";
 
@@ -75,55 +84,6 @@ function updateClearButton(): void {
   clearButton.toggleAttribute("hidden", input.value.length === 0);
 }
 
-function renderRecentSearches(): void {
-  if (recentContainer === null || recentList === null) return;
-
-  const inputEmpty = (input?.value.trim().length ?? 0) === 0;
-  const show =
-    recentSearches.length > 0 && inputEmpty && lastSearchedKeyword.length === 0;
-  recentContainer.toggleAttribute("hidden", show === false);
-
-  recentList.replaceChildren(
-    ...recentSearches.map((entry) => {
-      const chip = document.createElement("span");
-      chip.className = "recent-item";
-
-      const queryButton = document.createElement("button");
-      queryButton.type = "button";
-      queryButton.className = "recent-query";
-      queryButton.textContent = entry.query;
-      queryButton.title = entry.query;
-      queryButton.addEventListener("click", () => {
-        if (input === null) return;
-        searchInput?.syncQuery(entry.query, true);
-        input.focus();
-        handleSearch(true);
-      });
-
-      const removeButton = document.createElement("button");
-      removeButton.type = "button";
-      removeButton.className = "recent-remove";
-      removeButton.textContent = "×";
-      removeButton.title = "刪除";
-      removeButton.setAttribute("aria-label", `刪除 ${entry.query}`);
-      removeButton.addEventListener("click", () => {
-        void removeSearchHistory(entry.query).then((history) => {
-          recentSearches = history;
-          renderRecentSearches();
-        });
-      });
-
-      chip.append(queryButton, removeButton);
-      return chip;
-    }),
-  );
-}
-
-async function refreshRecentSearches(): Promise<void> {
-  recentSearches = await getSearchHistory();
-  renderRecentSearches();
-}
-
 function clearHistoryTimer(): void {
   if (historyTimer === undefined) return;
   clearTimeout(historyTimer);
@@ -141,10 +101,7 @@ function scheduleHistorySave(value: string): void {
     historyTimer = undefined;
     const keyword = historyCandidate.trim();
     if (keyword.length > 0 && keyword === lastSearchedKeyword) {
-      void addSearchHistory(keyword).then((history) => {
-        recentSearches = history;
-        renderRecentSearches();
-      });
+      void addSearchHistory(keyword).then(() => recentSearches.refresh());
     }
   }, 1000);
 }
@@ -155,13 +112,6 @@ function scheduleHistorySave(value: string): void {
 
 document.getElementById("popup-form")?.addEventListener("submit", (e) => {
   e.preventDefault();
-});
-
-recentClear?.addEventListener("click", () => {
-  void clearSearchHistory().then(() => {
-    recentSearches = [];
-    renderRecentSearches();
-  });
 });
 
 document.getElementById("popup-prev")?.addEventListener("click", () => {
@@ -253,10 +203,7 @@ function handleSearch(addToHistory: boolean): void {
     lastSearchedKeyword = keyword;
     sendToContentScript({ type: "search", query: keyword });
     if (addToHistory) {
-      void addSearchHistory(keyword).then((history) => {
-        recentSearches = history;
-        renderRecentSearches();
-      });
+      void addSearchHistory(keyword).then(() => recentSearches.refresh());
     }
   } else {
     lastSearchedKeyword = "";
@@ -265,7 +212,7 @@ function handleSearch(addToHistory: boolean): void {
     lastFrameCount = 0;
     sendToContentScript({ type: "search", query: "" });
     hideCounter();
-    void refreshRecentSearches();
+    void recentSearches.refresh();
   }
 }
 
@@ -364,7 +311,7 @@ async function main(): Promise<void> {
     input.select();
   }
   updateClearButton();
-  void refreshRecentSearches();
+  void recentSearches.refresh();
 
   const settingsPromise = getSettings();
   const tabPromise = browser.tabs.query({
@@ -408,7 +355,7 @@ async function main(): Promise<void> {
             searchInput?.syncQuery(msg.keyword, true);
           }
           lastSearchedKeyword = msg.keyword;
-          renderRecentSearches();
+          recentSearches.render();
         }
         updateCounter(msg.count, msg.index);
       } else if (msg.type === "selection" && typeof msg.text === "string") {
@@ -416,7 +363,7 @@ async function main(): Promise<void> {
         const inputEmpty = (input?.value.trim().length ?? 0) === 0;
         if (selection && input && inputEmpty && lastSearchedKeyword.length === 0) {
           searchInput?.syncQuery(selection, true);
-          renderRecentSearches();
+          recentSearches.render();
           input.select();
         }
       } else if (msg.type === "conversion") {
@@ -474,7 +421,7 @@ if (input) {
       handleSearch(false);
     },
     onInput: (value) => {
-      renderRecentSearches();
+      recentSearches.render();
       scheduleHistorySave(value);
     },
   });

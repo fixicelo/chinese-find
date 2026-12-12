@@ -112,65 +112,7 @@ body {
   color: inherit;
   padding: 0 1px;
 }
-.recent {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.recent-title {
-  color: var(--muted);
-  font-size: 11px;
-}
-.recent-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.recent-item {
-  max-width: 100%;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text);
-  padding: 3px 8px;
-  font-size: 11px;
-  cursor: pointer;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.recent-item:hover {
-  border-color: var(--brand);
-  color: var(--brand);
-}
-
 /* The search bar is shared with the popup: src/shared/ui/search-bar.css. */
-
-.recent-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-.recent-query {
-  border: none;
-  background: none;
-  color: inherit;
-  cursor: pointer;
-  font: inherit;
-  padding: 0;
-}
-.recent-remove {
-  border: none;
-  background: none;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: 12px;
-  line-height: 1;
-  padding: 0 2px;
-}
-.recent-remove:hover {
-  color: #e11d48;
-}
 
 [hidden] {
   display: none;

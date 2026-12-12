@@ -51,6 +51,19 @@ describe("the guide's side panel mock", () => {
   });
 });
 
+describe("the guide's history card", () => {
+  it("shows the same 清除 control and chips as the real popup", () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+
+    mountHistoryMock(host);
+
+    const shadow = host.shadowRoot;
+    expect(shadow?.querySelector(".recent-clear")?.textContent).toBe("清除");
+    expect(shadow?.querySelectorAll(".recent-query").length).toBe(5);
+  });
+});
+
 describe("the guide's example panels", () => {
   // Both cards show a real view. A real view is interactive, and a control
   // that looks pressable but does nothing is worse than one that plainly is

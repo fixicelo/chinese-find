@@ -7,8 +7,10 @@
  */
 
 import searchBarCss from "../../shared/ui/search-bar.css?inline";
+import recentSearchesCss from "../../shared/ui/recent-searches.css?inline";
 import popupCss from "../popup/style.css?inline";
 import popupHtml from "../popup/index.html?raw";
+import { createRecentSearches } from "../../shared/recent-searches";
 import {
   makeDecorative,
   mountEntryUi,
@@ -46,32 +48,10 @@ const HOST_STYLES = `
 
 const HISTORY_MOUNT: MountEntryOptions = {
   html: popupHtml,
-  css: searchBarCss + popupCss,
+  css: searchBarCss + recentSearchesCss + popupCss,
   selector: "#app",
   extraStyles: HOST_STYLES,
 };
-
-/** Mirrors the chip the popup builds in `renderRecentSearches`. */
-function buildChip(query: string): HTMLElement {
-  const chip = document.createElement("span");
-  chip.className = "recent-item";
-
-  const queryButton = document.createElement("button");
-  queryButton.type = "button";
-  queryButton.className = "recent-query";
-  queryButton.textContent = query;
-  queryButton.title = query;
-
-  const removeButton = document.createElement("button");
-  removeButton.type = "button";
-  removeButton.className = "recent-remove";
-  removeButton.textContent = "×";
-  removeButton.title = "刪除";
-  removeButton.setAttribute("aria-label", `刪除 ${query}`);
-
-  chip.append(queryButton, removeButton);
-  return chip;
-}
 
 export function mountHistoryMock(host: HTMLElement): void {
   const shadow = mountEntryUi(host, HISTORY_MOUNT);
@@ -82,11 +62,17 @@ export function mountHistoryMock(host: HTMLElement): void {
   shadow.getElementById("popup-sidebar")?.remove();
   shadow.querySelector(".actions-grid")?.remove();
 
+  // The same component the popup runs, fed the sample queries instead of the
+  // stored history: the card cannot show a control the real popup lacks.
   const recent = shadow.getElementById("popup-recent");
-  recent?.removeAttribute("hidden");
-
-  const list = shadow.getElementById("popup-recent-list");
-  list?.append(...SAMPLE_QUERIES.map(buildChip));
+  if (recent) {
+    createRecentSearches({
+      host: recent,
+      isIdle: () => true,
+      onSelect: () => {},
+      entries: SAMPLE_QUERIES.map((query) => ({ query, createdAt: 0 })),
+    }).render();
+  }
 
   // Same treatment as the side panel card: a picture, not a control.
   makeDecorative(host, shadow);

@@ -1,0 +1,100 @@
+/* The recent-search block rendered by src/shared/recent-searches.ts.
+   Both the popup and the side panel show it, so the two surfaces must not
+   carry their own copies of these rules. Colours come from tokens both
+   surfaces define: --border, --bg-input, --fg-default, --fg-muted and
+   --brand-color. */
+
+.recent-searches {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recent-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 11px;
+}
+
+.recent-clear {
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.recent-clear:hover {
+  color: var(--brand-color);
+}
+
+.recent-clear:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--brand-color);
+  outline-offset: 2px;
+}
+
+.recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.recent-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-input);
+  color: var(--fg-default);
+  padding: 3px 8px;
+  font-size: 11px;
+}
+
+.recent-item:hover {
+  border-color: var(--brand-color);
+  color: var(--brand-color);
+}
+
+.recent-query {
+  min-width: 0;
+  overflow: hidden;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent-remove {
+  border: none;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+}
+
+.recent-remove:hover {
+  color: var(--destructive-color, #be123c);
+}
+
+.recent-query:focus-visible,
+.recent-remove:focus-visible {
+  border-radius: 999px;
+  outline: 2px solid var(--brand-color);
+  outline-offset: 1px;
+}

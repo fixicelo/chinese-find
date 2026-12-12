@@ -1,4 +1,6 @@
+import { createRecentSearches } from "../../shared/recent-searches";
 import "../../shared/ui/search-bar.css";
+import "../../shared/ui/recent-searches.css";
 import "./style.css";
 import { createSearchInputController } from "../../shared/search-input";
 import { createResultItem } from "./result-item";
@@ -8,12 +10,7 @@ import type {
 } from "../../types/messaging";
 import { openOptionsWindow } from "../../shared/utils";
 import type { SearchInputController } from "../../shared/search-input";
-import {
-  addSearchHistory,
-  getSearchHistory,
-  removeSearchHistory,
-  type SearchHistoryEntry,
-} from "../../shared/search-history";
+import { addSearchHistory } from "../../shared/search-history";
 
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 let connectionGeneration = 0;
@@ -45,9 +42,20 @@ const counter = document.getElementById("sidebar-counter");
 const statusEl = document.getElementById("sidebar-status");
 const list = document.getElementById("sidebar-list");
 const optionsButton = document.getElementById("sidebar-options");
-const recentContainer = document.getElementById("sidebar-recent");
-const recentList = document.getElementById("sidebar-recent-list");
-let recentSearches: SearchHistoryEntry[] = [];
+/**
+ * The recent-search block, rendered by the same component as the popup's.
+ */
+const recentSearches = createRecentSearches({
+  host:
+    document.getElementById("sidebar-recent") ?? document.createElement("div"),
+  isIdle: () => (input?.value.trim().length ?? 0) === 0,
+  onSelect: (query) => {
+    if (input === null) return;
+    searchInput?.syncQuery(query, true);
+    recentSearches.render();
+    void startSearch(query, true);
+  },
+});
 
 function send(msg: Record<string, unknown>): void {
   try {
@@ -60,54 +68,6 @@ function send(msg: Record<string, unknown>): void {
 function updateClearButton(): void {
   if (clearButton === null || input === null) return;
   clearButton.toggleAttribute("hidden", input.value.length === 0);
-}
-
-function renderRecentSearches(): void {
-  if (recentContainer === null || recentList === null) return;
-
-  const inputEmpty = (input?.value.trim().length ?? 0) === 0;
-  const show = recentSearches.length > 0 && inputEmpty;
-  recentContainer.toggleAttribute("hidden", show === false);
-
-  recentList.replaceChildren(
-    ...recentSearches.map((entry) => {
-      const chip = document.createElement("span");
-      chip.className = "recent-item";
-
-      const queryButton = document.createElement("button");
-      queryButton.type = "button";
-      queryButton.className = "recent-query";
-      queryButton.textContent = entry.query;
-      queryButton.title = entry.query;
-      queryButton.addEventListener("click", () => {
-        if (input === null) return;
-        searchInput?.syncQuery(entry.query, true);
-        renderRecentSearches();
-        void startSearch(entry.query, true);
-      });
-
-      const removeButton = document.createElement("button");
-      removeButton.type = "button";
-      removeButton.className = "recent-remove";
-      removeButton.textContent = "×";
-      removeButton.title = "刪除";
-      removeButton.setAttribute("aria-label", `刪除 ${entry.query}`);
-      removeButton.addEventListener("click", () => {
-        void removeSearchHistory(entry.query).then((history) => {
-          recentSearches = history;
-          renderRecentSearches();
-        });
-      });
-
-      chip.append(queryButton, removeButton);
-      return chip;
-    }),
-  );
-}
-
-async function refreshRecentSearches(): Promise<void> {
-  recentSearches = await getSearchHistory();
-  renderRecentSearches();
 }
 
 function requestBatch(offset: number): void {
@@ -403,7 +363,7 @@ async function startSearch(
   loading = false;
   pendingOffset = null;
   renderItems();
-  renderRecentSearches();
+  recentSearches.render();
 
   if (port === null) {
     await connectToActiveTab();
@@ -416,10 +376,7 @@ async function startSearch(
   send({ type: "search", query });
 
   if (addToHistory && query.trim().length > 0) {
-    void addSearchHistory(query).then((history) => {
-      recentSearches = history;
-      renderRecentSearches();
-    });
+    void addSearchHistory(query).then(() => recentSearches.refresh());
   }
 }
 
@@ -462,7 +419,7 @@ if (input) {
       input.focus();
     },
     onInput: () => {
-      renderRecentSearches();
+      recentSearches.render();
     },
   });
 }
@@ -496,5 +453,5 @@ browser.tabs.onActivated.addListener(() => {
 });
 
 updateClearButton();
-void refreshRecentSearches();
+void recentSearches.refresh();
 void connectToActiveTab();
