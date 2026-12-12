@@ -59,4 +59,17 @@ describe("search history", () => {
     await clearSearchHistory();
     expect(await getSearchHistory()).toEqual([]);
   });
+
+  it("keeps both entries when two writes overlap", async () => {
+    await addSearchHistory("兔");
+    // Both read the list before either write lands; without a write queue the
+    // second write overwrites the first one's entry.
+    await Promise.all([addSearchHistory("繁體"), addSearchHistory("簡體")]);
+
+    expect((await getSearchHistory()).map((entry) => entry.query)).toEqual([
+      "簡體",
+      "繁體",
+      "兔",
+    ]);
+  });
 });
