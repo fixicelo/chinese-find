@@ -185,6 +185,10 @@ function clearHighlightViews(): void {
 let domObserver: MutationObserver | null = null;
 /** Set when a mutation arrives while the tab is hidden; searched on return. */
 let pendingHiddenRefresh = false;
+/** Keeps watching for late content after a search found nothing. */
+let zeroResultWatchTimer: number | undefined;
+/** Throttles full re-searches while waiting for that late content. */
+let lastLateSearch = 0;
 /** Non-zero while page conversion is rewriting text nodes. */
 let observerSuspendedCount = 0;
 const debouncedObserverSearch = debounce(() => {
@@ -293,7 +297,10 @@ async function initSearchController(): Promise<void> {
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) return;
     pendingHiddenRefresh = false;
-    if (currentKeyword) void runSearch(true);
+    if (currentKeyword) {
+      stopZeroResultWatch();
+      void runSearch(true);
+    }
   });
 
   // Overlay fallback only: engine-painted highlights track layout natively.
@@ -567,6 +574,8 @@ async function runSearch(isAutomatic = false): Promise<void> {
     return;
   }
 
+  if (!isAutomatic) stopZeroResultWatch();
+
   const oldCurrentRange =
     currentIndex >= 0 && currentIndex < matches.length
       ? (matches[currentIndex]?.range ?? null)
@@ -646,12 +655,15 @@ async function runSearch(isAutomatic = false): Promise<void> {
     } else {
       navigate(0);
     }
+    stopZeroResultWatch();
     startDomObserver();
   } else {
     clearHighlightViews();
-    stopDomObserver();
     hideResultHud();
     notifySearchState();
+    // Keep watching for lazy content (comments, infinite lists) instead of
+    // giving up the moment the first pass sees an incomplete page.
+    watchForLateContent();
   }
 }
 
@@ -685,6 +697,16 @@ function isIgnoredMutation(mutation: MutationRecord): boolean {
 
 function handleMutations(mutations: MutationRecord[]): void {
   if (observerSuspendedCount > 0) return;
+
+  // Pages such as YouTube mutate constantly (timers, counters). While a
+  // zero-result search is waiting for lazy content, a full re-search on every
+  // one of those would be worse than the wait. One pass every few seconds is
+  // enough to catch the comments when they arrive.
+  if (zeroResultWatchTimer !== undefined && matches.length === 0) {
+    const now = performance.now();
+    if (now - lastLateSearch < 3000) return;
+    lastLateSearch = now;
+  }
 
   for (const mutation of mutations) {
     if (isIgnoredMutation(mutation)) {
@@ -769,6 +791,28 @@ function observeFrameDocuments(): void {
   visit(document);
 }
 
+function stopZeroResultWatch(): void {
+  lastLateSearch = 0;
+  if (zeroResultWatchTimer === undefined) return;
+  clearTimeout(zeroResultWatchTimer);
+  zeroResultWatchTimer = undefined;
+}
+
+/**
+ * After a zero-result search, watch the page for a short while longer.
+ * Comments and other lazy sections often arrive after the popup has already
+ * searched, and without an observer the page could never recover on its own.
+ */
+function watchForLateContent(): void {
+  startDomObserver();
+  if (zeroResultWatchTimer !== undefined) return;
+  lastLateSearch = 0;
+  zeroResultWatchTimer = window.setTimeout(() => {
+    zeroResultWatchTimer = undefined;
+    if (currentKeyword.length > 0 && matches.length === 0) stopDomObserver();
+  }, 15000);
+}
+
 function startDomObserver(): void {
   if (document.body) {
     domObserver?.observe(document.body, {
@@ -794,6 +838,7 @@ function observeShadowRoot(root: ShadowRoot): void {
 }
 
 function stopDomObserver(): void {
+  stopZeroResultWatch();
   domObserver?.disconnect();
   for (const observer of frameObservers.values()) observer.disconnect();
   frameObservers.clear();

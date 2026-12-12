@@ -700,6 +700,51 @@ async function main() {
       return "custom match + current colours, each with a contrasting ink";
     });
 
+    await check("a zero-result search picks up content that loads later", async () => {
+      // YouTube comments and similar lazy sections arrive after the first
+      // pass. A zero build used to stop the observer immediately, so the page
+      // could never recover without another keystroke.
+      await worker.evaluate(`chrome.tabs.update(${tabId}, { active: true })`, true);
+      const needle = "延遲載入測試字";
+      const first = await search(tabId, needle);
+      equal(first.count, 0, "initial count");
+
+      const pendingState = worker.evaluate(
+        `(async () => {
+           const port = chrome.tabs.connect(${tabId}, { name: "chinese-find-popup" });
+           return await new Promise((done) => {
+             const timer = setTimeout(() => done("timeout"), 8000);
+             port.onMessage.addListener((message) => {
+               if (
+                 message.type === "state" &&
+                 message.keyword === ${JSON.stringify(needle)} &&
+                 message.count > 0
+               ) {
+                 clearTimeout(timer);
+                 done(JSON.stringify(message));
+               }
+             });
+             port.postMessage({ type: "get-state" });
+           });
+         })()`,
+        true,
+      );
+      await sleep(300);
+      await page.evaluate(
+        `(() => {
+           const p = document.createElement("p");
+           p.id = "late-content";
+           p.textContent = ${JSON.stringify(needle)};
+           document.body.append(p);
+           return true;
+         })()`,
+      );
+
+      const state = await pendingState;
+      assert(state !== "timeout", "the late content was not searched");
+      return "zero results recovered when the text appeared";
+    });
+
     page.socket.close();
     await closeTab(tabId);
     await sleep(300);
