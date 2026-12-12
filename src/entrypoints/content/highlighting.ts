@@ -598,6 +598,9 @@ function removePulse(): void {
  */
 export function pulseAtRange(range: Range): void {
   if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  // A frame range's rect is in the frame's coordinate space; a fixed-position
+  // ring in the top document would land somewhere else entirely.
+  if ((range.startContainer.ownerDocument ?? document) !== document) return;
 
   let rect: DOMRect;
   try {

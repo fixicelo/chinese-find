@@ -97,6 +97,45 @@ describe("Highlight API rendering", () => {
   });
 });
 
+describe("locate pulse", () => {
+  afterEach(() => {
+    document.querySelector(".chinese-find-pulse")?.remove();
+  });
+
+  const rangeWithRect = (doc: Document): Range => {
+    const node = doc.createTextNode("x");
+    doc.body.appendChild(node);
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    range.getBoundingClientRect = () =>
+      new DOMRect(10, 10, 40, 20);
+    return range;
+  };
+
+  it("pulses a top-document range", async () => {
+    const { pulseAtRange } = await import(
+      "../src/entrypoints/content/highlighting"
+    );
+    pulseAtRange(rangeWithRect(document));
+    expect(document.querySelector(".chinese-find-pulse")).not.toBeNull();
+  });
+
+  it("skips frame ranges, whose rects are in another coordinate space", async () => {
+    const { pulseAtRange } = await import(
+      "../src/entrypoints/content/highlighting"
+    );
+    const frame = document.createElement("iframe");
+    document.body.appendChild(frame);
+    const doc = frame.contentDocument;
+    expect(doc).not.toBeNull();
+    if (!doc) return;
+
+    pulseAtRange(rangeWithRect(doc));
+    expect(document.querySelector(".chinese-find-pulse")).toBeNull();
+    frame.remove();
+  });
+});
+
 describe("overlay fallback rendering", () => {
   it("multiplies over the page instead of hiding the words", async () => {
     // No Highlight API in this module instance: jsdom has none, and the
