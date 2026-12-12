@@ -506,3 +506,25 @@ describe("style lookups", () => {
     }
   });
 });
+
+describe("whitespace folding", () => {
+  it("matches a phrase across a line break", async () => {
+    document.body.innerHTML = "<p>hello\n      world</p>";
+    const matches = await search("hello world");
+
+    expect(matches.length).toBe(1);
+    expect(matches[0]?.range.toString()).toBe("hello\n      world");
+  });
+
+  it("folds a run of spaces in the page", async () => {
+    document.body.innerHTML = "<p>hello  world</p>";
+
+    expect(texts(await search("hello world"))).toEqual(["hello  world"]);
+  });
+
+  it("keeps single-term matches on the original text", async () => {
+    document.body.innerHTML = "<p>甲\n    乙</p>";
+
+    expect(texts(await search("乙"))).toEqual(["乙"]);
+  });
+});

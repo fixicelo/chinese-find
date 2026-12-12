@@ -343,21 +343,35 @@ function normalizeWidth(char: string): string {
   return char;
 }
 
+/** Whitespace a browser's own find collapses, minus the already-canonical. */
+const ASCII_WHITESPACE = /^[\t\n\v\f\r ]$/;
+/** Text that folding would change even without case/variant normalization. */
+const FOLDABLE_WHITESPACE = /[\t\n\v\f\r]| {2,}/;
+
 /**
  * Builds the searchable form of a string, tracking a source map so matches
  * can be located in the original text even when folding changes lengths.
+ *
+ * Runs of whitespace fold to one space, like a browser's own find: a page
+ * that wraps `hello world` over a line break still answers the phrase
+ * "hello world". The map makes the folded offsets translate back.
  */
 function buildSearchable(
   original: string,
   options: { matchCase: boolean; normalize: boolean },
 ): Searchable {
-  if (options.matchCase && !options.normalize) {
+  if (
+    options.matchCase &&
+    !options.normalize &&
+    !FOLDABLE_WHITESPACE.test(original)
+  ) {
     return { text: original, map: null };
   }
 
   let text = "";
   const map: number[] = [];
   let offset = 0;
+  let inWhitespaceRun = false;
 
   for (const char of original) {
     let chunk = char;
@@ -370,10 +384,18 @@ function buildSearchable(
     if (options.normalize) {
       chunk = normalizeChar(chunk);
     }
-    for (let i = 0; i < chunk.length; i++) {
+    for (const folded of chunk) {
+      if (ASCII_WHITESPACE.test(folded)) {
+        if (inWhitespaceRun) continue;
+        inWhitespaceRun = true;
+        map.push(offset);
+        text += " ";
+        continue;
+      }
+      inWhitespaceRun = false;
       map.push(offset);
+      text += folded;
     }
-    text += chunk;
     offset += char.length;
   }
 
