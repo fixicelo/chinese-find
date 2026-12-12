@@ -104,7 +104,7 @@ export function mountHighlightContainer(container: HTMLElement): void {
 const supportsConstructableSheets =
   typeof CSSStyleSheet !== "undefined" && "replaceSync" in CSSStyleSheet.prototype;
 const supportsDocumentAdoption =
-  typeof document !== "undefined" && "adoptedStyleSheets" in document;
+  typeof document !== "undefined" && Array.isArray(document.adoptedStyleSheets);
 
 let settingsSheet: CSSStyleSheet | null = null;
 let fallbackStyleElement: HTMLStyleElement | null = null;

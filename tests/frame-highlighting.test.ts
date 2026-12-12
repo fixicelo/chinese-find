@@ -100,6 +100,23 @@ describe("frame highlight layers", () => {
     const fixture = createFrame();
     render(fixture, { matches: [matchAt(fixture.doc, "線")], currentIndex: 0 });
 
+    // jsdom 31 implements constructable stylesheets, so the frame document
+    // adopts the layer's sheet; the top document must stay untouched.
+    expect(fixture.doc.adoptedStyleSheets.length).toBe(1);
+    expect(document.adoptedStyleSheets.length).toBe(0);
+  });
+
+  it("falls back to a style element when the frame cannot adopt a sheet", () => {
+    const fixture = createFrame();
+    // The browsers this fallback exists for have neither the Highlight API
+    // nor constructable stylesheets.
+    Object.defineProperty(fixture.doc, "adoptedStyleSheets", {
+      value: undefined,
+      configurable: true,
+    });
+
+    render(fixture, { matches: [matchAt(fixture.doc, "線")], currentIndex: 0 });
+
     expect(
       fixture.doc.getElementById("chinese-find-frame-styles"),
     ).not.toBeNull();
@@ -131,6 +148,7 @@ describe("frame highlight layers", () => {
     clearFrameHighlights();
 
     expect(fixture.registry.size).toBe(0);
+    expect(fixture.doc.adoptedStyleSheets.length).toBe(0);
     expect(
       fixture.doc.getElementById("chinese-find-frame-styles"),
     ).toBeNull();

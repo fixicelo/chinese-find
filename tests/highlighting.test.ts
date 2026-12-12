@@ -49,6 +49,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
+  // Undo the own property some tests define to hide the stylesheet API.
+  delete (document as unknown as { adoptedStyleSheets?: unknown })
+    .adoptedStyleSheets;
 });
 
 describe("Highlight API rendering", () => {
@@ -97,9 +100,15 @@ describe("Highlight API rendering", () => {
 describe("overlay fallback rendering", () => {
   it("multiplies over the page instead of hiding the words", async () => {
     // No Highlight API in this module instance: jsdom has none, and the
-    // globals stubbed above are cleared first.
+    // globals stubbed above are cleared first. jsdom 31 does implement
+    // constructable stylesheets, but the browsers this fallback exists for do
+    // not, so hide that API too and exercise the <style> path.
     vi.unstubAllGlobals();
     vi.resetModules();
+    Object.defineProperty(document, "adoptedStyleSheets", {
+      value: undefined,
+      configurable: true,
+    });
     vi.stubGlobal("requestAnimationFrame", (callback: () => void) => {
       callback();
       return 1;

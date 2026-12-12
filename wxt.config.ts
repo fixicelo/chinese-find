@@ -116,6 +116,5 @@ export default defineConfig({
       manifestVersion === 2
         ? ["char-data/*.json"]
         : [{ resources: ["char-data/*.json"], matches: ["<all_urls>"] }],
-    // modules: ["@wxt-dev/auto-icons"],
   }),
 });
