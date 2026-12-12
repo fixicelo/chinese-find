@@ -88,18 +88,40 @@ function focusCurrentItem(): void {
   button?.scrollIntoView({ block: "nearest" });
 }
 
-function renderItems(): void {
-  if (counter !== null) {
-    if (currentKeyword.length === 0) {
-      counter.setAttribute("hidden", "");
-    } else {
-      counter.textContent =
-        totalCount > 0
-          ? `${currentIndex + 1}/${totalCount}${capped ? "+" : ""}`
-          : "找不到";
-      counter.removeAttribute("hidden");
-    }
+function updateCounter(): void {
+  if (counter === null) return;
+  if (currentKeyword.length === 0) {
+    counter.setAttribute("hidden", "");
+    return;
   }
+  counter.textContent =
+    totalCount > 0
+      ? `${currentIndex + 1}/${totalCount}${capped ? "+" : ""}`
+      : "找不到";
+  counter.removeAttribute("hidden");
+}
+
+/**
+ * Moves the current marker without rebuilding the list.
+ *
+ * Navigation only changes which row is current, and rebuilding hundreds of
+ * rows for that also tore down and re-created the load-more observer.
+ */
+function updateCurrentRow(): void {
+  updateCounter();
+  if (list === null) return;
+  for (const button of list.querySelectorAll<HTMLButtonElement>(
+    "button.result-item[data-index]",
+  )) {
+    const isCurrent = Number(button.dataset.index) === currentIndex;
+    button.classList.toggle("current", isCurrent);
+    if (isCurrent) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+}
+
+function renderItems(): void {
+  updateCounter();
   if (list === null || statusEl === null) return;
 
   list.replaceChildren();
@@ -243,7 +265,15 @@ function handleMessage(msg: any): void {
       return;
     }
 
-    renderItems();
+    // Navigation leaves the rows themselves untouched, so move the marker
+    // instead of rebuilding the list. With no rows on screen yet (the panel
+    // reconnected, or the current item is in another batch) a full render is
+    // still the right thing.
+    if (list?.querySelector("button.result-item[data-index]")) {
+      updateCurrentRow();
+    } else {
+      renderItems();
+    }
     if (loadedItems.has(currentIndex) === false) {
       requestBatch(Math.floor(Math.max(0, currentIndex) / BATCH_SIZE) * BATCH_SIZE);
     } else {
