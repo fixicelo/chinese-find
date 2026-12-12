@@ -58,6 +58,30 @@ export default defineBackground(() => {
     "convert-page-to-simplified";
   const SEARCH_SELECTION_MENU_ID: MenuId = "search-selection";
 
+  /**
+   * Creates one context menu, logging failures instead of letting them
+   * escape. `removeAll` can fail, and then every `create` would reject on the
+   * now-duplicate id — one stale menu must not take the whole menu down.
+   */
+  const createMenu = (
+    properties: Parameters<typeof browser.contextMenus.create>[0],
+  ): void => {
+    try {
+      const created = browser.contextMenus.create(properties);
+      void Promise.resolve(created).catch((error) => {
+        console.error(
+          `[ChineseFind] Failed to create the ${properties.id} context menu`,
+          error,
+        );
+      });
+    } catch (error) {
+      console.error(
+        `[ChineseFind] Failed to create the ${properties.id} context menu`,
+        error,
+      );
+    }
+  };
+
   browser.runtime.onInstalled.addListener(async (details) => {
     try {
       await browser.contextMenus.removeAll();
@@ -65,34 +89,34 @@ export default defineBackground(() => {
       console.error("[ChineseFind] Failed to clear context menus", error);
     }
 
-    browser.contextMenus.create({
+    createMenu({
       id: "parent-menu",
       title: "繁簡易搜",
       contexts: ["page", "selection"],
     });
 
-    browser.contextMenus.create({
+    createMenu({
       id: CONVERT_PAGE_TO_TRADITIONAL_MENU_ID,
       parentId: "parent-menu",
       title: "轉換網頁為繁體",
       contexts: ["page"],
     });
 
-    browser.contextMenus.create({
+    createMenu({
       id: CONVERT_PAGE_TO_SIMPLIFIED_MENU_ID,
       parentId: "parent-menu",
       title: "转换网页为简体",
       contexts: ["page"],
     });
 
-    browser.contextMenus.create({
+    createMenu({
       id: "separator",
       parentId: "parent-menu",
       type: "separator",
       contexts: ["selection"],
     });
 
-    browser.contextMenus.create({
+    createMenu({
       id: SEARCH_SELECTION_MENU_ID,
       parentId: "parent-menu",
       title: "搜尋選取的文字",
