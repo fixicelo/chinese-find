@@ -69,4 +69,24 @@ describe("convertPage", () => {
     expect(undoPageConversion()).toBe(false);
     expect(canUndoPageConversion()).toBe(false);
   });
+
+  it("leaves unchanged text nodes out of the snapshot", async () => {
+    document.body.innerHTML = "<p>plain ascii</p>";
+
+    await convertPage("simplified");
+
+    expect(canUndoPageConversion()).toBe(false);
+  });
+
+  it("reports nothing restored when every converted node was detached", async () => {
+    document.body.innerHTML = "<p>國學</p>";
+    await convertPage("simplified");
+    expect(canUndoPageConversion()).toBe(true);
+
+    // An SPA replaced the converted content before undo was pressed.
+    document.body.replaceChildren();
+
+    expect(undoPageConversion()).toBe(false);
+    expect(canUndoPageConversion()).toBe(false);
+  });
 });

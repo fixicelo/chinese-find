@@ -76,11 +76,16 @@ export function undoPageConversion(): boolean {
     return false;
   }
 
+  let restored = 0;
   for (const [node, value] of conversionSnapshot) {
+    // An SPA may have replaced the node since the conversion; writing to a
+    // detached node restores nothing the user can see.
+    if (node.isConnected === false) continue;
     node.nodeValue = value;
+    restored++;
   }
   conversionSnapshot = null;
-  return true;
+  return restored > 0;
 }
 
 /**
@@ -116,13 +121,18 @@ export async function convertPage(
   }
 
   // Convert each node's value, keeping the value it had before this page's
-  // first conversion so undo can put it back.
+  // first conversion so undo can put it back. Only nodes whose text actually
+  // changes are written or snapshotted: rewriting unchanged nodes would
+  // invalidate layout across the whole page and pin every text node (and its
+  // original string) in memory until undo.
   for (const node of nodes) {
-    if (node.nodeValue) {
-      if (conversionSnapshot.has(node) === false) {
-        conversionSnapshot.set(node, node.nodeValue);
-      }
-      node.nodeValue = converter.convert(node.nodeValue);
+    const value = node.nodeValue;
+    if (!value) continue;
+    const converted = converter.convert(value);
+    if (converted === value) continue;
+    if (conversionSnapshot.has(node) === false) {
+      conversionSnapshot.set(node, value);
     }
+    node.nodeValue = converted;
   }
 }
