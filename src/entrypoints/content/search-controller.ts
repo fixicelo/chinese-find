@@ -838,20 +838,29 @@ function scrollRangeWithin(range: Range, doc: Document): void {
 
 /**
  * Scrolls a range into view. Frame ranges scroll inside their own document
- * first (its scrollbars are separate), then the host frame is brought into
- * the top viewport.
+ * first (its scrollbars are separate), then each host frame is brought into
+ * its parent viewport — with the same overflow-safe scrolling, because
+ * `scrollIntoView()` on the frame would re-center hidden-overflow ancestors
+ * of the parent document just the same.
  */
 function scrollRangeIntoView(range: Range): void {
   const doc = range.startContainer.ownerDocument ?? document;
   scrollRangeWithin(range, doc);
-  if (doc === document) return;
-  const frame = doc.defaultView?.frameElement;
-  if (frame) {
+
+  let current = doc;
+  for (let depth = 0; current !== document && depth < 20; depth++) {
+    const frame = current.defaultView?.frameElement;
+    if (!frame) return;
+    const parentDoc = frame.ownerDocument;
     try {
-      frame.scrollIntoView({ block: "center", inline: "nearest" });
+      const frameRange = parentDoc.createRange();
+      frameRange.selectNode(frame);
+      scrollRangeWithin(frameRange, parentDoc);
     } catch {
       /* Frame may have navigated away. */
+      return;
     }
+    current = parentDoc;
   }
 }
 
