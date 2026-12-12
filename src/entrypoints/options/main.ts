@@ -114,14 +114,14 @@ if (app) {
                     <label for="keep-highlights">關閉視窗後保留高亮</label>
                     <label class="switch"><input type="checkbox" id="keep-highlights" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">視窗關閉後高亮仍留在頁面上：F3 或 Ctrl+G 跳下一個、Esc 清除。關閉則一關即清除。</p>
+                  <p class="field-desc">視窗關閉後高亮仍留在頁面上：Enter 跳下一個、Shift+Enter 上一個、Esc 清除。關閉則一關即清除。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">
                     <label for="in-page-shortcuts">頁內快捷鍵</label>
                     <label class="switch"><input type="checkbox" id="in-page-shortcuts" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">啟用 F3 / Ctrl+G / Esc 頁面按鍵。若與網站本身的快捷鍵衝突，可關閉。</p>
+                  <p class="field-desc">啟用 Enter / Shift+Enter / Esc 頁面按鍵。若與網站本身的快捷鍵衝突，可關閉。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">

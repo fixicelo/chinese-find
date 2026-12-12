@@ -30,7 +30,7 @@ Type a keyword once and find every written form of it on the page: Traditional, 
 | --- | --- |
 | `Alt+Shift+F` | Open the search window (changeable) |
 | `Enter` / `Shift+Enter` | In the window: next / previous |
-| `F3` or `Ctrl+G` | On the page: next (add `Shift` for previous) |
+| `Enter` / `Shift+Enter` | In the window or on the page: next / previous |
 | `Esc` | On the page: clear highlights |
 
 The first install opens a short guide that walks through pinning the icon and running a search. You can reopen it from the settings page.

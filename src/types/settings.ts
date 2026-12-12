@@ -72,7 +72,7 @@ export type UserSettings = {
 
   /** Keep highlights on the page after the popup closes (default on). */
   keepHighlights: boolean;
-  /** Enable in-page keys: F3 / Ctrl+G navigate, Esc clears (default on). */
+  /** Enable in-page keys: Enter / Shift+Enter navigate, Esc clears (default on). */
   inPageShortcuts: boolean;
   /** Show a compact per-tab result HUD (default off). */
   showHud: boolean;

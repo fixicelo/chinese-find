@@ -581,45 +581,84 @@ async function main() {
     // 2. In-page keys and the HUD
     // -----------------------------------------------------------------
 
-    await check("F3 and Escape work on the page", async () => {
+    await check("Enter and Shift+Enter move through results on the page", async () => {
       await search(tabId, "線");
       await forceFrame(page);
+      const currentMark = () =>
+        page.evaluate(
+          `(() => {
+             const range = [...(CSS.highlights.get("chinese-find-current") ?? [])][0];
+             if (!range) return "none";
+             const parent = range.startContainer.parentElement;
+             return (parent && parent.id ? parent.id : "?") + ":" + range.startOffset;
+           })()`,
+          false,
+          scriptWorld,
+        );
+      const press = async (key, code, keyCode, modifiers = 0) => {
+        for (const type of ["keyDown", "keyUp"]) {
+          await page.send("Input.dispatchKeyEvent", {
+            type,
+            key,
+            code,
+            windowsVirtualKeyCode: keyCode,
+            nativeVirtualKeyCode: keyCode,
+            modifiers,
+          });
+        }
+        await sleep(400);
+      };
+
       const before = await page.evaluate(
         `CSS.highlights.get("chinese-find-current").size`,
         false,
         scriptWorld,
       );
-      equal(before, 1, "one current match before F3");
-      for (const type of ["keyDown", "keyUp"]) {
-        await page.send("Input.dispatchKeyEvent", {
-          type,
-          key: "F3",
-          code: "F3",
-          windowsVirtualKeyCode: 114,
-          nativeVirtualKeyCode: 114,
-        });
-      }
-      await sleep(500);
-      const afterF3 = await page.evaluate(
-        `CSS.highlights.get("chinese-find-current").size`,
-        false,
-        scriptWorld,
+      equal(before, 1, "one current match before Enter");
+      await page.evaluate(
+        `(() => { document.body.tabIndex = -1; document.body.focus(); return true; })()`,
       );
-      equal(afterF3, 1, "still one current match after F3");
+      const startMark = await currentMark();
 
-      for (const type of ["keyDown", "keyUp"]) {
-        await page.send("Input.dispatchKeyEvent", {
-          type,
-          key: "Escape",
-          code: "Escape",
-          windowsVirtualKeyCode: 27,
-          nativeVirtualKeyCode: 27,
-        });
-      }
-      await sleep(500);
+      await press("Enter", "Enter", 13);
+      const afterEnter = await currentMark();
+      assert(
+        afterEnter !== startMark,
+        `Enter did not move the current match (still ${afterEnter})`,
+      );
+
+      await press("Enter", "Enter", 13, 8); // Shift+Enter
+      const afterShift = await currentMark();
+      assert(
+        afterShift !== afterEnter,
+        `Shift+Enter did not move the current match (still ${afterShift})`,
+      );
+
+      // Enter belongs to the page's own controls: a focused field keeps it.
+      await page.evaluate(
+        `(() => {
+           const input = document.createElement("input");
+           input.id = "e2e-enter-guard";
+           document.body.append(input);
+           input.focus();
+           return document.activeElement.id === "e2e-enter-guard";
+         })()`,
+      );
+      await press("Enter", "Enter", 13);
+      const whileFocused = await currentMark();
+      equal(whileFocused, afterShift, "Enter in a field moved the search");
+      await page.evaluate(
+        `(() => {
+           document.getElementById("e2e-enter-guard")?.remove();
+           document.body.focus();
+           return true;
+         })()`,
+      );
+
+      await press("Escape", "Escape", 27);
       const remaining = await markCount(page, scriptWorld);
       equal(remaining, 0, "marks remaining after Escape");
-      return "F3 kept the current match, Escape cleared every mark";
+      return `Enter ${startMark} → ${afterEnter}, Shift+Enter → ${afterShift}, a field kept its Enter`;
     });
 
     await check("the in-page HUD appears when enabled", async () => {

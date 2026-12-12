@@ -29,7 +29,7 @@ import popupCss from "../popup/style.css?inline";
 import popupHtml from "../popup/index.html?raw";
 import { mountEntryUi, type MountEntryOptions } from "./shadow-entry";
 
-const EMPTY_HINT = "空格分隔多詞 · Enter 搜尋 · F3 下一個";
+const EMPTY_HINT = "空格分隔多詞 · Enter 搜尋";
 const RESULT_HINT = "Enter 下一個 · Shift+Enter 上一個 · Esc 清除";
 const NO_RESULT_HINT = "找不到結果 · 可嘗試其他關鍵字";
 

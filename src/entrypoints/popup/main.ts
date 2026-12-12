@@ -233,7 +233,7 @@ function updateHint(count: number): void {
         ? `${limits.join(" · ")} · 找不到結果${frameNote}`
         : `找不到結果${frameNote} · 可嘗試其他關鍵字`;
   } else {
-    hint.textContent = "空格分隔多詞 · Enter 搜尋 · F3 下一個";
+    hint.textContent = "空格分隔多詞 · Enter 搜尋";
   }
 }
 

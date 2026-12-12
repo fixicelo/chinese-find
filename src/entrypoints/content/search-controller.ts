@@ -208,9 +208,20 @@ async function initSearchController(): Promise<void> {
 
   initDomObserver();
 
-  // In-page keyboard control while results are active, mirroring the native
-  // find bar: F3 / Ctrl(Cmd)+G navigate, Esc clears. Highlights survive
-  // popup close, so this is how users keep working with them.
+  // In-page keyboard control while results are active: Enter / Shift+Enter
+  // navigate, Esc clears. Highlights survive the popup closing, so this is
+  // how users keep working with them. Enter is also how pages activate the
+  // control the user is standing on, so anything editable or interactive —
+  // fields, buttons, links, menus, editable regions — keeps its own Enter.
+  const ownsEnter = (target: EventTarget | null): boolean => {
+    if (!(target instanceof Element)) return false;
+    return (
+      target.closest(
+        'input, textarea, select, button, a[href], summary, [contenteditable=""], [contenteditable="true"], [role="button"], [role="link"], [role="textbox"], [role="combobox"], [role="menuitem"]',
+      ) !== null
+    );
+  };
+
   window.addEventListener(
     "keydown",
     (event) => {
@@ -221,16 +232,15 @@ async function initSearchController(): Promise<void> {
         return;
       }
 
-      const isNavKey =
-        event.key === "F3" ||
-        ((event.ctrlKey || event.metaKey) &&
-          !event.altKey &&
-          event.key.toLowerCase() === "g");
-      if (isNavKey) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-        navigate(event.shiftKey ? -1 : 1);
+      if (event.key !== "Enter") return;
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) {
+        return;
       }
+      if (ownsEnter(event.target)) return;
+
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      navigate(event.shiftKey ? -1 : 1);
     },
     true,
   );
