@@ -515,7 +515,7 @@ function scheduleRender(container: HTMLElement): void {
   if (rafScheduled) return;
   rafScheduled = true;
 
-  requestAnimationFrame(() => {
+  const paint = (): void => {
     rafScheduled = false;
     const target = pendingContainer;
     pendingContainer = null;
@@ -526,7 +526,13 @@ function scheduleRender(container: HTMLElement): void {
     } else {
       renderOverlays(target);
     }
-  });
+  };
+
+  // A hidden tab (the extension panel is open on Android) does not run
+  // animation frames. Paint on a timer instead so the highlights exist before
+  // the page is shown again, rather than only after the user navigates back.
+  if (document.hidden) window.setTimeout(paint, 0);
+  else requestAnimationFrame(paint);
 }
 
 // ============================================================================
