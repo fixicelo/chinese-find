@@ -981,6 +981,88 @@ async function main() {
       return `no overflow at 360px, query ${Math.round(layout.fieldWidth)}px, sidebar hidden`;
     });
 
+    await check("the results tab lists a page's matches and jumps back", async () => {
+      // Firefox Android has no sidebar, so the popup opens this page in a tab
+      // with the target tab pinned in the URL. Tapping a row should land on
+      // the page that was searched. The original article tab has been closed
+      // by the search checks above, so open a fresh one.
+      const fresh = await openArticle();
+      const pageTabId = fresh.tabId;
+      const resultsUrl = url(
+        `sidepanel.html?tabId=${pageTabId}&query=${encodeURIComponent("線")}`,
+      );
+      const before = new Set(
+        (await targetList())
+          .filter((item) => item.url.includes("sidepanel.html"))
+          .map((item) => item.id),
+      );
+      const resultsTabId = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(resultsUrl)}, active: true })).id)()`,
+        true,
+      );
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) =>
+            item.type === "page" &&
+            item.url.includes("sidepanel.html") &&
+            !before.has(item.id),
+        ),
+      );
+      assert(target, "no results tab appeared");
+
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Page.enable");
+      await view.send("Runtime.enable");
+      // Match the surface this page is for: a phone tab, not a desktop one.
+      await view.send("Emulation.setDeviceMetricsOverride", {
+        width: 360,
+        height: 760,
+        deviceScaleFactor: 2,
+        mobile: false,
+      });
+      await view.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 5,
+      });
+      await view.send("Page.reload", { ignoreCache: true });
+      await waitFor(() =>
+        view.evaluate(
+          `document.querySelectorAll(".result-list button[data-index]").length > 0`,
+        ),
+      );
+      const rows = await view.evaluate(
+        `document.querySelectorAll(".result-list button[data-index]").length`,
+      );
+      assert(rows > 0, "the results tab has no rows");
+      equal(
+        await view.evaluate(
+          `document.documentElement.scrollWidth - document.documentElement.clientWidth`,
+        ),
+        0,
+        "horizontal overflow in the results tab",
+      );
+
+      // The click activates the article tab; return before the switch so the
+      // CDP response is not stuck behind a backgrounded page.
+      await view.evaluate(
+        `setTimeout(() => document.querySelector(".result-list button[data-index]")?.click(), 0); true`,
+      );
+      const active = await waitFor(async () => {
+        const activeId = await worker.evaluate(
+          `(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id ?? null)()`,
+          true,
+        );
+        return activeId === pageTabId ? activeId : null;
+      });
+      assert(active, "clicking a result did not activate the page tab");
+
+      view.socket.close();
+      await closeTab(resultsTabId);
+      fresh.page.socket.close();
+      await closeTab(pageTabId);
+      return `${rows} rows; jumping switched to the page`;
+    });
+
     await check("the guide adapts to Firefox Android", async () => {
       // The first-run guide is written for a desktop browser. On Android it
       // must drop the toolbar/pin/sidebar steps and the keyboard tour.

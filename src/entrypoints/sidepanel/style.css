@@ -37,6 +37,8 @@ body {
   flex-direction: column;
   gap: 8px;
   height: 100vh;
+  /* In a tab on a phone, 100vh can sit under the dynamic browser toolbar. */
+  height: 100dvh;
   padding: 10px;
   box-sizing: border-box;
 }

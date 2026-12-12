@@ -15,6 +15,7 @@ import "../../shared/ui/search-bar.css";
 import "../../shared/ui/recent-searches.css";
 import "./style.css";
 import { watchSearchBarLayout } from "../../shared/ui/search-bar-layout";
+import { resultsTabUrl } from "../../shared/results-tab";
 import { describeUnsupportedPage } from "./page-support";
 
 watchSearchBarLayout();
@@ -39,6 +40,8 @@ let lastTermLimitHit = false;
 let lastFrameCount = 0;
 let historyTimer: number | undefined;
 let historyCandidate = "";
+/** The page tab the result list will search; Android opens it in a new tab. */
+let pageTabId: number | undefined;
 
 // ============================================================================
 // DOM references
@@ -61,6 +64,7 @@ const sidebarButton = document.getElementById("popup-sidebar");
 const hasFinePointer = window.matchMedia(
   "(hover: hover) and (pointer: fine)",
 ).matches;
+const isAndroid = /Android/i.test(navigator.userAgent);
 
 type SidebarApis = {
   sidePanel?: { open?: (options?: { tabId?: number }) => Promise<void> };
@@ -81,9 +85,11 @@ function sidebarApi(): "sidePanel" | "sidebarAction" | null {
   return null;
 }
 
-// Do not offer a button that can only answer "not supported".
-if (sidebarButton !== null && sidebarApi() === null) {
-  sidebarButton.hidden = true;
+// Do not offer a button that can only answer "not supported". On Android
+// the same control opens the results page in a tab, once a page tab is known.
+if (sidebarButton !== null) {
+  if (isAndroid) sidebarButton.hidden = true;
+  else if (sidebarApi() === null) sidebarButton.hidden = true;
 }
 
 /**
@@ -184,7 +190,27 @@ document
   .getElementById("popup-options")
   ?.addEventListener("click", openOptionsWindow);
 
+function openResultsTab(): void {
+  if (pageTabId === undefined) return;
+
+  const url = resultsTabUrl({
+    baseUrl: browser.runtime.getURL(
+      "/sidepanel.html" as Parameters<typeof browser.runtime.getURL>[0],
+    ),
+    tabId: pageTabId,
+    query: input?.value.trim() || lastSearchedKeyword,
+  });
+  void browser.tabs.create({ url, active: true }).catch((error) => {
+    console.error("[ChineseFind] Failed to open the result list", error);
+  });
+}
+
 sidebarButton?.addEventListener("click", async () => {
+  if (isAndroid) {
+    openResultsTab();
+    return;
+  }
+
   const support = sidebarApi();
   const apis = browser as unknown as SidebarApis;
 
@@ -378,6 +404,19 @@ async function main(): Promise<void> {
     if (tabId === undefined) {
       showWarningBanner("此頁面不支援擴充功能", false);
       return;
+    }
+
+    // Pages without a URL (or with a browser-internal one) cannot host a
+    // content script, so the result list would have nothing to search.
+    const listablePage =
+      !/^(about|view-source|moz-extension|chrome-extension):/i.test(
+        activeTabUrl,
+      );
+    if (isAndroid && listablePage && sidebarButton) {
+      pageTabId = tabId;
+      sidebarButton.hidden = false;
+      sidebarButton.title = "搜尋結果";
+      sidebarButton.setAttribute("aria-label", "開啟搜尋結果列表");
     }
 
     let receivedContentMessage = false;

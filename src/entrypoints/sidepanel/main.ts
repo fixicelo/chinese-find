@@ -12,8 +12,14 @@ import { openOptionsWindow } from "../../shared/utils";
 import { watchSearchBarLayout } from "../../shared/ui/search-bar-layout";
 import type { SearchInputController } from "../../shared/search-input";
 import { addSearchHistory } from "../../shared/search-history";
+import { readResultsTarget } from "../../shared/results-tab";
 
 watchSearchBarLayout();
+
+/** A tab opened from the popup is pinned to the page it was opened for. */
+const resultsTarget = readResultsTarget(window.location.search);
+const targetTabId = resultsTarget.tabId;
+if (targetTabId !== null) document.title = "搜尋結果 · 繁簡易搜";
 
 let port: ReturnType<typeof browser.tabs.connect> | null = null;
 let connectionGeneration = 0;
@@ -129,7 +135,10 @@ function renderItems(): void {
 
   list.replaceChildren();
   if (currentKeyword.length === 0) {
-    statusEl.textContent = "在頁面上開啟搜尋，或在此輸入關鍵字";
+    statusEl.textContent =
+      targetTabId !== null
+        ? "輸入關鍵字以搜尋這個頁面"
+        : "在頁面上開啟搜尋，或在此輸入關鍵字";
     return;
   }
   if (totalCount === 0) {
@@ -156,7 +165,14 @@ function renderItems(): void {
       createResultItem({
         item,
         isCurrent: item.index === currentIndex,
-        onSelect: (index) => send({ type: "navigate-to", index }),
+        onSelect: (index) => {
+          send({ type: "navigate-to", index });
+          // On a phone the list lives in its own tab; the point of tapping a
+          // result is to land on the page. A real side panel stays put.
+          if (targetTabId !== null) {
+            void browser.tabs.update(targetTabId, { active: true }).catch(() => {});
+          }
+        },
       }),
     );
   });
@@ -318,11 +334,11 @@ function scheduleReconnect(): void {
   if (statusEl) statusEl.textContent = "連線中斷，正在重試…";
   reconnectTimer = window.setTimeout(() => {
     reconnectTimer = undefined;
-    void connectToActiveTab();
+    void connectToTargetTab();
   }, 1200);
 }
 
-async function connectToActiveTab(): Promise<void> {
+async function connectToTargetTab(): Promise<void> {
   clearReconnectTimer();
   const generation = ++connectionGeneration;
 
@@ -346,13 +362,15 @@ async function connectToActiveTab(): Promise<void> {
   searchInput?.setUserEdited(false);
 
   try {
-    const [tab] = await browser.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    if (generation !== connectionGeneration) return;
-
-    const tabId = tab?.id;
+    let tabId = targetTabId ?? undefined;
+    if (tabId === undefined) {
+      const [tab] = await browser.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      if (generation !== connectionGeneration) return;
+      tabId = tab?.id;
+    }
     if (tabId === undefined) {
       if (statusEl) statusEl.textContent = "沒有可用頁面";
       return;
@@ -379,7 +397,10 @@ async function connectToActiveTab(): Promise<void> {
     send({ type: "get-results", offset: 0, limit: BATCH_SIZE });
   } catch {
     if (generation === connectionGeneration && statusEl) {
-      statusEl.textContent = "此頁面不支援擴充功能";
+      statusEl.textContent =
+        targetTabId !== null
+          ? "頁面已關閉，請重新開啟搜尋"
+          : "此頁面不支援擴充功能";
     }
   }
 }
@@ -399,7 +420,7 @@ async function startSearch(
   recentSearches.render();
 
   if (port === null) {
-    await connectToActiveTab();
+    await connectToTargetTab();
   }
   if (port === null) {
     if (statusEl) statusEl.textContent = "尚未連線，請切換到支援的頁面";
@@ -480,11 +501,22 @@ document.getElementById("sidebar-next")?.addEventListener("click", () => {
 optionsButton?.addEventListener("click", openOptionsWindow);
 
 browser.tabs.onActivated.addListener(() => {
+  // A results tab is pinned to one page; following the active tab would make
+  // it connect to itself as soon as it opens.
+  if (targetTabId !== null) return;
   reconnectAttempts = 0;
   clearReconnectTimer();
-  void connectToActiveTab();
+  void connectToTargetTab();
 });
+
+async function init(): Promise<void> {
+  await connectToTargetTab();
+  if (targetTabId !== null && resultsTarget.query.length > 0) {
+    searchInput?.syncQuery(resultsTarget.query, true);
+    await startSearch(resultsTarget.query, false);
+  }
+}
 
 updateClearButton();
 void recentSearches.refresh();
-void connectToActiveTab();
+void init();
