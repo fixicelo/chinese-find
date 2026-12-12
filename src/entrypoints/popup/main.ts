@@ -264,6 +264,7 @@ function handleSearch(addToHistory: boolean): void {
 
   if (keyword) {
     lastSearchedKeyword = keyword;
+    showSearchingHint();
     sendToContentScript({ type: "search", query: keyword });
     if (addToHistory) {
       void addSearchHistory(keyword).then(() => recentSearches.refresh());
@@ -277,6 +278,27 @@ function handleSearch(addToHistory: boolean): void {
     hideCounter();
     void recentSearches.refresh();
   }
+}
+
+let searchFeedbackTimer: number | undefined;
+
+function clearSearchFeedback(): void {
+  if (searchFeedbackTimer === undefined) return;
+  clearTimeout(searchFeedbackTimer);
+  searchFeedbackTimer = undefined;
+}
+
+/** Shows that a search is in flight; a large mobile page can take a while. */
+function showSearchingHint(): void {
+  if (!hint) return;
+  hint.textContent = "搜尋中…";
+  clearSearchFeedback();
+  searchFeedbackTimer = window.setTimeout(() => {
+    searchFeedbackTimer = undefined;
+    if (lastSearchedKeyword.length > 0) {
+      hint.textContent = "搜尋逾時，可再試一次";
+    }
+  }, 8000);
 }
 
 function updateHint(count: number): void {
@@ -305,6 +327,7 @@ function updateHint(count: number): void {
 }
 
 function updateCounter(count: number, index: number): void {
+  clearSearchFeedback();
   lastSearchCount = count;
   if (lastSearchedKeyword.length === 0) {
     hideCounter();
@@ -320,6 +343,7 @@ function updateCounter(count: number, index: number): void {
 }
 
 function hideCounter(): void {
+  clearSearchFeedback();
   counter?.setAttribute("hidden", "");
   updateHint(-1);
 }
