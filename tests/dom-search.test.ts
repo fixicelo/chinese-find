@@ -221,6 +221,21 @@ describe("limits and cancellation", () => {
     expect(stats.capped).toBe(false);
   });
 
+  it("does not report a cap when the last match lands exactly on the limit", async () => {
+    document.body.innerHTML = `<p>${"x ".repeat(MAX_MATCHES)}</p>`;
+    const stats = { capped: false, terms: 0, requestedTerms: 0 };
+    const matches = await performSearch(
+      ["x"],
+      defaultOptions,
+      () => false,
+      undefined,
+      stats,
+    );
+
+    expect(matches.length).toBe(MAX_MATCHES);
+    expect(stats.capped).toBe(false);
+  });
+
   it("reports how many distinct terms were requested and searched", async () => {
     document.body.innerHTML = "<p>一二三四五六</p>";
     const stats = { capped: false, terms: 0, requestedTerms: 0 };

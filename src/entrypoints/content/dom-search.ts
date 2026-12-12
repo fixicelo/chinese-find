@@ -772,10 +772,7 @@ export async function performSearch(
   let lastYield = performance.now();
 
   for (const block of blocks) {
-    if (
-      matches.length >= MAX_MATCHES ||
-      candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS
-    ) {
+    if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) {
       capped = true;
       break;
     }
@@ -814,6 +811,14 @@ export async function performSearch(
 
       const range = createBlockRange(block, hit.start, hit.end);
       if (range && isRangePainted(range)) {
+        // The cap only truncates when another painted match follows it. The
+        // last match of a page can land exactly on the limit, and calling that
+        // "capped" told the UI results were missing when none were.
+        if (matches.length >= MAX_MATCHES) {
+          capped = true;
+          break;
+        }
+
         const snippetStart = Math.max(0, hit.start - 24);
         const snippetEnd = Math.min(block.text.length, hit.end + 24);
         matches.push({
@@ -827,12 +832,10 @@ export async function performSearch(
             snippetEnd,
           ),
         });
-        if (matches.length >= MAX_MATCHES) {
-          capped = true;
-          break;
-        }
       }
     }
+
+    if (capped) break;
   }
 
   if (stats) stats.capped = capped;
