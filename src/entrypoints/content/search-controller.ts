@@ -205,6 +205,10 @@ export function resumeDomObserver(): void {
   observerSuspendedCount--;
   if (observerSuspendedCount === 0) {
     domObserver?.takeRecords();
+    // Frame observers queue their own records; left alone they would deliver
+    // the conversion's mutations after the resume and schedule a duplicate
+    // search on top of the explicit refresh.
+    for (const observer of frameObservers.values()) observer.takeRecords();
   }
 }
 
