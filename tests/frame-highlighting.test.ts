@@ -154,16 +154,20 @@ describe("frame highlight layers", () => {
     ).toBeNull();
   });
 
-  it("falls back to frame overlays without the Highlight API", () => {
+  it("paints nothing without the Highlight API instead of writing overlays", () => {
     const fixture = createFrame();
     (fixture.doc.defaultView as unknown as { CSS?: unknown }).CSS = undefined;
     const match = matchAt(fixture.doc, "線");
     render(fixture, { matches: [match], currentIndex: 0 });
 
-    const overlay = fixture.doc.getElementById(
-      "chinese-find-frame-highlight-container",
-    );
-    expect(overlay).not.toBeNull();
-    expect(overlay?.querySelectorAll(".chinese-find-highlight")).toHaveLength(1);
+    // Overlay divs inside the frame body would feed its MutationObserver and
+    // loop the search; engines without the API get no frame highlights.
+    expect(
+      fixture.doc.getElementById("chinese-find-frame-highlight-container"),
+    ).toBeNull();
+    expect(
+      fixture.doc.querySelectorAll(".chinese-find-highlight"),
+    ).toHaveLength(0);
+    expect(fixture.doc.adoptedStyleSheets.length).toBe(0);
   });
 });

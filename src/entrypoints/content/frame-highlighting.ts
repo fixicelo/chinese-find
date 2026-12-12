@@ -8,9 +8,11 @@
  * document and paints only that frame's matches, keeping the top document's
  * state untouched.
  *
- * Browsers with the CSS Custom Highlight API get engine-painted highlights;
- * older engines get the same absolutely-positioned overlay fallback as the
- * top document, rebuilt on scroll/resize.
+ * Only the CSS Custom Highlight API is supported here. An overlay fallback
+ * inside frames was removed: its DOM writes fed the frame's MutationObserver,
+ * which scheduled another search, which rebuilt the overlays — an endless
+ * re-search loop. Frames on engines without the API are still searched and
+ * counted, but their matches are not painted.
  */
 
 import type { UserSettings } from "../../shared/settings-logic";
@@ -50,22 +52,19 @@ type FrameLayer = {
   current: Highlight | null;
   registryMatches: SearchMatch[] | null;
   registryIndex: number;
-  state: FrameHighlightState | null;
-  overlay: HTMLElement | null;
-  removeViewportListener: (() => void) | null;
 };
 
 const layers = new Map<Document, FrameLayer>();
 const styledShadowRoots = new WeakSet<ShadowRoot>();
 
 function getHighlightApi(doc: Document): HighlightApi | null {
+  // Only the frame's own realm counts: a Highlight registered in the top
+  // window's registry would never paint inside the frame document.
   const win = doc.defaultView as
     | (Window & { CSS?: { highlights?: HighlightRegistry }; Highlight?: new () => Highlight })
     | null;
-  const css = win?.CSS ?? (globalThis as { CSS?: { highlights?: HighlightRegistry } }).CSS;
-  const HighlightCtor =
-    win?.Highlight ??
-    (globalThis as { Highlight?: new () => Highlight }).Highlight;
+  const css = win?.CSS;
+  const HighlightCtor = win?.Highlight;
   if (!css?.highlights || typeof HighlightCtor !== "function") return null;
   return { registry: css.highlights, HighlightCtor };
 }
@@ -80,9 +79,6 @@ function createLayer(doc: Document): FrameLayer {
     current: null,
     registryMatches: null,
     registryIndex: -1,
-    state: null,
-    overlay: null,
-    removeViewportListener: null,
   };
 }
 
@@ -243,68 +239,9 @@ function renderRegistry(
   syncRegistry(layer, api);
 }
 
-function appendOverlayRects(layer: FrameLayer, state: FrameHighlightState): void {
-  const doc = layer.doc;
-  const win = doc.defaultView;
-  if (!doc.body) return;
-  if (!layer.overlay || !doc.body.contains(layer.overlay)) {
-    layer.overlay = doc.createElement("div");
-    layer.overlay.id = "chinese-find-frame-highlight-container";
-    doc.body.appendChild(layer.overlay);
-  }
-  layer.overlay.innerHTML = "";
-  const scrollX = win?.scrollX ?? 0;
-  const scrollY = win?.scrollY ?? 0;
-
-  state.matches.forEach((match, index) => {
-    const termSlot = match.term % MATCH_HIGHLIGHT_NAMES.length;
-    const className = [
-      "chinese-find-highlight",
-      termSlot > 0 ? `k${termSlot}` : "",
-      index === state.currentIndex ? "current" : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-    try {
-      for (const rect of match.range.getClientRects()) {
-        if (rect.width < 1 || rect.height < 1) continue;
-        const div = doc.createElement("div");
-        div.className = className;
-        div.style.cssText = `position:absolute;top:${
-          rect.top + scrollY
-        }px;left:${rect.left + scrollX}px;width:${rect.width}px;height:${
-          rect.height
-        }px;z-index:99998;pointer-events:none;`;
-        layer.overlay?.appendChild(div);
-      }
-    } catch {
-      /* Range went stale during a page update. */
-    }
-  });
-}
-
-function ensureViewportListener(layer: FrameLayer): void {
-  if (layer.removeViewportListener || !layer.doc.defaultView) return;
-  const redraw = () => {
-    if (layer.state) appendOverlayRects(layer, layer.state);
-  };
-  const win = layer.doc.defaultView;
-  win.addEventListener("scroll", redraw, { passive: true, capture: true });
-  win.addEventListener("resize", redraw, { passive: true });
-  layer.removeViewportListener = () => {
-    win.removeEventListener("scroll", redraw, { capture: true });
-    win.removeEventListener("resize", redraw);
-    layer.removeViewportListener = null;
-  };
-}
-
 function clearLayer(layer: FrameLayer): void {
   clearRegistry(layer);
   removeStyles(layer);
-  layer.removeViewportListener?.();
-  layer.overlay?.remove();
-  layer.overlay = null;
-  layer.state = null;
 }
 
 /**
@@ -332,21 +269,18 @@ export function renderFrameHighlights(
       continue;
     }
 
+    // No Highlight API in this frame's engine: nothing can paint, and an
+    // overlay would feed the frame's MutationObserver into a re-search loop.
+    const api = getHighlightApi(doc);
+    if (!api) continue;
+
     let layer = layers.get(doc);
     if (!layer) {
       layer = createLayer(doc);
       layers.set(doc, layer);
     }
-    layer.state = state;
     ensureStyles(layer, rules);
-
-    const api = getHighlightApi(doc);
-    if (api) {
-      renderRegistry(layer, state, api);
-    } else {
-      appendOverlayRects(layer, state);
-      ensureViewportListener(layer);
-    }
+    renderRegistry(layer, state, api);
   }
 
   for (const [doc, layer] of layers) {
