@@ -165,7 +165,7 @@ h3 {
 }
 
 /* `.step p` also matches these, so keep the element in the selector. */
-p.privacy {
+p.step-note {
   margin: 18px 0 0;
   padding: 12px 14px;
   border-radius: 10px;
