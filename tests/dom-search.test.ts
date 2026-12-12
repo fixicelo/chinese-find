@@ -144,6 +144,11 @@ describe("search options", () => {
     document.body.innerHTML = "<p>Ｈｅｌｌｏ</p><p>２０２６</p>";
     expect(texts(await search("hello"))).toEqual(["Ｈｅｌｌｏ"]);
     expect(texts(await search("2026"))).toEqual(["２０２６"]);
+
+    // The query is folded too, so full-width typing finds half-width text.
+    document.body.innerHTML = "<p>Hello</p><p>2026</p>";
+    expect(texts(await search("Ｈｅｌｌｏ"))).toEqual(["Hello"]);
+    expect(texts(await search("２０２６"))).toEqual(["2026"]);
   });
 
   it("disables variant folding in exactMatch mode", async () => {
