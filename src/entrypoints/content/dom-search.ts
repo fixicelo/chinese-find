@@ -529,6 +529,23 @@ function isFullyClipped(style: CSSStyleDeclaration): boolean {
   return false;
 }
 
+/**
+ * Computed styles seen during the current search pass.
+ *
+ * Visibility is checked per candidate match, and a page with thousands of
+ * matches shares the same ancestors over and over. Resetting the cache at the
+ * start of every search keeps it from serving styles the page has changed.
+ */
+let styleCache = new WeakMap<Element, CSSStyleDeclaration>();
+
+function computedStyleOf(view: Window, el: Element): CSSStyleDeclaration {
+  const cached = styleCache.get(el);
+  if (cached !== undefined) return cached;
+  const style = view.getComputedStyle(el);
+  styleCache.set(el, style);
+  return style;
+}
+
 function isCssHidden(container: Node): boolean {
   const ownerDocument = container.ownerDocument ?? document;
   const view = ownerDocument.defaultView ?? window;
@@ -538,7 +555,7 @@ function isCssHidden(container: Node): boolean {
       : container.parentElement;
   let nearest = true;
   while (el && el !== ownerDocument.documentElement) {
-    const style = view.getComputedStyle(el);
+    const style = computedStyleOf(view, el);
     if (
       style.display === "none" ||
       parseFloat(style.opacity) === 0 ||
@@ -576,7 +593,7 @@ function getPaintedClippedRect(
       : containerNode.parentElement;
 
   while (el && el !== ownerDocument.body && el !== ownerDocument.documentElement) {
-    const style = view.getComputedStyle(el);
+    const style = computedStyleOf(view, el);
     const clips =
       (style.overflow && style.overflow !== "visible") ||
       (style.overflowX && style.overflowX !== "visible") ||
@@ -748,6 +765,8 @@ export async function performSearch(
     stats.requestedTerms = allTerms.length;
   }
   if (terms.length === 0 || !document.body) return [];
+
+  styleCache = new WeakMap();
 
   const normalize = !options.exactMatch;
   if (normalize) {

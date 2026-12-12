@@ -4,7 +4,7 @@
  * caching, capping and cancellation.
  */
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_MATCHES,
   performSearch,
@@ -488,5 +488,21 @@ describe("same-origin frames", () => {
       get: () => null,
     });
     expect(texts(await search("外層"))).toEqual(["外層"]);
+  });
+});
+
+describe("style lookups", () => {
+  it("resolves a shared ancestor's style once per search", async () => {
+    document.body.innerHTML = `<div><p>${"x ".repeat(20)}</p></div>`;
+    const spy = vi.spyOn(window, "getComputedStyle");
+    try {
+      await search("x");
+      const bodyCalls = spy.mock.calls.filter(
+        ([element]) => element === document.body,
+      ).length;
+      expect(bodyCalls).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
