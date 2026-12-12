@@ -31,16 +31,19 @@ const HUD_STYLES = `
   border: 1px solid rgba(148, 163, 184, 0.35);
   border-radius: 999px;
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
+  box-sizing: border-box;
   color: #e5e7eb;
   display: flex;
   font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   gap: 6px;
+  max-width: 100%;
   padding: 6px 8px 6px 12px;
   pointer-events: auto;
 }
 .hud[hidden] { display: none; }
 .keyword {
   max-width: 180px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -56,6 +59,7 @@ button {
   border-radius: 999px;
   cursor: pointer;
   display: grid;
+  flex: none;
   height: 22px;
   place-items: center;
   width: 22px;
@@ -68,6 +72,24 @@ button:focus-visible {
   background: rgba(148, 163, 184, 0.25);
   outline: 2px solid currentColor;
   outline-offset: 1px;
+}
+/* A phone has no pointer precision, and the same pill that is comfortable
+   under a mouse is a 22px target under a thumb. */
+@media (pointer: coarse) {
+  .hud {
+    gap: 8px;
+    padding: 8px 8px 8px 14px;
+  }
+  button {
+    height: 32px;
+    width: 32px;
+  }
+}
+/* Keep the query from crowding out the controls on a narrow screen. */
+@media (max-width: 360px) {
+  .keyword {
+    max-width: 34vw;
+  }
 }
 @media (forced-colors: active) {
   .hud {
@@ -86,7 +108,7 @@ function ensureHud(): void {
   host = document.createElement("div");
   host.id = "chinese-find-hud";
   host.style.cssText =
-    "all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; pointer-events: none;";
+    "all: initial; position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 2147483647; pointer-events: none; display: flex; justify-content: flex-end;";
 
   const shadow = host.attachShadow({ mode: "closed" });
   const style = document.createElement("style");
