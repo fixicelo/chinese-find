@@ -10,8 +10,11 @@ Type a keyword once and find every written form of it on the page: Traditional, 
 
 - **Every written form at once**: one keyword matches all of them
 - **Multiple keywords**: up to five, separated by spaces, each in its own colour; quote a phrase (`「…」`, `"…"`) to search it whole
-- **Full list in the side panel**: every result with its context, one click away
-- **Whole-page conversion**: Traditional to Simplified or back, from the context menu or the popup
+- **Full-width Latin and digits**: `ＡＢＣ` and `２０２６` match their half-width forms
+- **Full list in the side panel**: every result with its context, one click away, loading more as you scroll
+- **Recent searches**: your last five queries, one click to run again; can be turned off or cleared, and stays on this device
+- **Whole-page conversion**: Traditional to Simplified or back, from the context menu or the popup — with undo
+- **Same-origin iframes are searched too**: frames the extension cannot read are reported
 - **Search a selection**: select text, right-click, and search all its forms
 - **Customisable**: colours, shortcut, in-page status bar and theme, all on the settings page
 - **Leaves pages alone**: highlights are painted without touching the page's content
