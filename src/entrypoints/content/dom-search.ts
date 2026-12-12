@@ -13,6 +13,13 @@
  * accurate DOM Ranges. Length-changing case folds (e.g. İ → i̇) are therefore
  * safe.
  *
+ * Pages sometimes render the same text twice: a sticky header or a pinned
+ * table header repeats a title that also sits in the page flow. Both copies
+ * are laid out, so a paint check alone counts one visible occurrence as two,
+ * and the count then changes with the scroll position as the copy slides in
+ * and out of view. Such copies are folded together (see
+ * {@link dedupeDuplicateCopies}).
+ *
  * The search is cooperative: it yields to the event loop on a time budget,
  * supports cancellation, and stops at MAX_MATCHES.
  */
@@ -684,6 +691,132 @@ function isRangePainted(range: Range): boolean {
 }
 
 // ============================================================================
+// Duplicate copies (sticky headers, pinned table headers, docked bars)
+// ============================================================================
+
+/**
+ * A duplicate copy is only recognised when the whole block is short enough to
+ * be a title, a label or a cell. A paragraph-sized block is never treated as a
+ * copy of another block: two long identical paragraphs are separate content.
+ */
+const MAX_COPY_BLOCK_LENGTH = 512;
+
+/**
+ * Returns true when the node is rendered inside a fixed or sticky subtree.
+ * Such subtrees stay on screen while the page scrolls and are the usual place
+ * for a second copy of text that also lives in the page flow.
+ */
+function isViewportAnchored(node: Node): boolean {
+  const ownerDocument = node.ownerDocument ?? document;
+  const view = ownerDocument.defaultView ?? window;
+  let el: Element | null =
+    node.nodeType === Node.ELEMENT_NODE
+      ? (node as Element)
+      : node.parentElement;
+  while (el && el !== ownerDocument.documentElement) {
+    const position = computedStyleOf(view, el).position;
+    if (position === "fixed" || position === "sticky") return true;
+    el = parentElementOf(el);
+  }
+  return false;
+}
+
+/**
+ * A painted match plus the context needed to decide whether it is a copy of
+ * another painted match.
+ */
+type PendingMatch = {
+  match: SearchMatch;
+  /** Document-order index of the block, used to keep the earlier copy. */
+  blockIndex: number;
+  /** Folded block text; identical for a copy and its original. Null when the
+   * block is too long to be a copy. */
+  copyKey: string | null;
+  /** True when the match is rendered inside a fixed or sticky subtree. */
+  anchored: boolean;
+};
+
+/** True when some part of the rendered range lies inside the frame viewport. */
+function isRangeInViewport(range: Range): boolean {
+  const ownerDocument = range.startContainer.ownerDocument ?? document;
+  const view = ownerDocument.defaultView ?? window;
+  let rect: DOMRect;
+  try {
+    rect = range.getBoundingClientRect();
+  } catch {
+    return false;
+  }
+  if (rect.width === 0 && rect.height === 0) return false;
+  return (
+    rect.bottom > 0 &&
+    rect.right > 0 &&
+    rect.top < view.innerHeight &&
+    rect.left < view.innerWidth
+  );
+}
+
+/**
+ * Folds fixed/sticky copies of the same text into the occurrence they repeat.
+ *
+ * A sticky header usually repeats a heading that is still part of the page:
+ * at any scroll position the user sees that text once, so it should count
+ * once. Copies are paired one-to-one with in-flow occurrences of the same
+ * folded block text, and the pair keeps the copy the user can currently see —
+ * usually the sticky one, because the original has scrolled away. Falling back
+ * to the earlier copy keeps the choice stable for duplicates that are both on
+ * screen. Text that only appears once, or several genuinely separate
+ * occurrences, is left untouched.
+ */
+function dedupeDuplicateCopies(pending: PendingMatch[]): SearchMatch[] {
+  // Most pages have no fixed/sticky copy at all; skip the grouping entirely.
+  if (!pending.some((entry) => entry.anchored)) {
+    return pending.map((entry) => entry.match);
+  }
+
+  const groups = new Map<string, PendingMatch[]>();
+  for (const entry of pending) {
+    if (entry.copyKey === null) continue;
+    const key = `${entry.match.term}\u0000${entry.copyKey}`;
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [entry]);
+    else group.push(entry);
+  }
+
+  let dropped: Set<PendingMatch> | null = null;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const anchored: PendingMatch[] = [];
+    const inFlow: PendingMatch[] = [];
+    for (const entry of group) {
+      (entry.anchored ? anchored : inFlow).push(entry);
+    }
+    if (anchored.length === 0 || inFlow.length === 0) continue;
+
+    const pairs = Math.min(anchored.length, inFlow.length);
+    for (let i = 0; i < pairs; i += 1) {
+      const copy = anchored[i];
+      const original = inFlow[i];
+      if (copy === undefined || original === undefined) continue;
+      // Two occurrences inside one block are separate matches, not a copy.
+      if (copy.blockIndex === original.blockIndex) continue;
+
+      const copyVisible = isRangeInViewport(copy.match.range);
+      const originalVisible = isRangeInViewport(original.match.range);
+      const keepCopy =
+        copyVisible === originalVisible
+          ? copy.blockIndex <= original.blockIndex
+          : copyVisible;
+      (dropped ??= new Set()).add(keepCopy ? original : copy);
+    }
+  }
+
+  if (dropped === null) return pending.map((entry) => entry.match);
+  return pending
+    .filter((entry) => !dropped.has(entry))
+    .map((entry) => entry.match);
+}
+
+// ============================================================================
 // Per-block search strategies
 // ============================================================================
 
@@ -807,12 +940,15 @@ export async function performSearch(
 
   const blocks = await collectBlocks(document.body, onShadowRoot, isCancelled);
   if (blocks === null) return [];
-  const matches: SearchMatch[] = [];
+  const pending: PendingMatch[] = [];
   let candidateHitCount = 0;
   let capped = false;
   let lastYield = performance.now();
 
-  for (const block of blocks) {
+  for (let blockIndex = 0; blockIndex < blocks.length; blockIndex += 1) {
+    const block = blocks[blockIndex];
+    if (block === undefined) continue;
+
     if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) {
       capped = true;
       break;
@@ -820,7 +956,7 @@ export async function performSearch(
 
     if (performance.now() - lastYield > YIELD_BUDGET_MS) {
       await yieldToEventLoop();
-      if (isCancelled()) return matches;
+      if (isCancelled()) return dedupeDuplicateCopies(pending);
       lastYield = performance.now();
     }
 
@@ -843,6 +979,12 @@ export async function performSearch(
       else list.push(hit);
     }
 
+    // Both are computed lazily: a block only needs them once it has a painted
+    // match, and most blocks have none.
+    let copyKey: string | null = null;
+    let copyKeyComputed = false;
+    let anchored: boolean | null = null;
+
     for (const hit of hits) {
       if (candidateHitCount >= MAX_TOTAL_CANDIDATE_HITS) {
         capped = true;
@@ -855,23 +997,41 @@ export async function performSearch(
         // The cap only truncates when another painted match follows it. The
         // last match of a page can land exactly on the limit, and calling that
         // "capped" told the UI results were missing when none were.
-        if (matches.length >= MAX_MATCHES) {
+        if (pending.length >= MAX_MATCHES) {
           capped = true;
           break;
         }
 
+        if (!copyKeyComputed) {
+          copyKeyComputed = true;
+          if (block.text.length <= MAX_COPY_BLOCK_LENGTH) {
+            copyKey = getSearchable(block.text, {
+              matchCase: options.matchCase,
+              normalize,
+            }).text;
+          }
+        }
+        anchored ??= isViewportAnchored(
+          block.segments[0]?.node ?? range.startContainer,
+        );
+
         const snippetStart = Math.max(0, hit.start - 24);
         const snippetEnd = Math.min(block.text.length, hit.end + 24);
-        matches.push({
-          range,
-          term: hit.term,
-          snippet: block.text.slice(snippetStart, snippetEnd),
-          highlights: snippetHighlightsFor(
-            hitsByTerm,
-            hit.term,
-            snippetStart,
-            snippetEnd,
-          ),
+        pending.push({
+          match: {
+            range,
+            term: hit.term,
+            snippet: block.text.slice(snippetStart, snippetEnd),
+            highlights: snippetHighlightsFor(
+              hitsByTerm,
+              hit.term,
+              snippetStart,
+              snippetEnd,
+            ),
+          },
+          blockIndex,
+          copyKey,
+          anchored,
         });
       }
     }
@@ -880,5 +1040,5 @@ export async function performSearch(
   }
 
   if (stats) stats.capped = capped;
-  return matches;
+  return dedupeDuplicateCopies(pending);
 }

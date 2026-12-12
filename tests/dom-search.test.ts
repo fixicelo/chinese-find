@@ -528,3 +528,74 @@ describe("whitespace folding", () => {
     expect(texts(await search("乙"))).toEqual(["乙"]);
   });
 });
+
+describe("duplicate copies", () => {
+  it("counts a sticky header's copy of the page title once", async () => {
+    document.body.innerHTML =
+      '<header style="position:fixed;top:0;left:0;width:100%;overflow:hidden">' +
+      "<h2>大模型排行調研</h2>" +
+      "</header>" +
+      "<main><h1>大模型排行調研</h1><p>正文內容</p></main>";
+
+    const matches = await search("排行");
+
+    expect(matches.length).toBe(1);
+    expect(matches[0]?.range.toString()).toBe("排行");
+  });
+
+  it("keeps the copy that is currently on screen over the scrolled-away original", async () => {
+    document.body.innerHTML =
+      '<header style="position:fixed;top:0"><h2>排行標題</h2></header>' +
+      "<main><h1>排行標題</h1></main>";
+
+    const original = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = function getBoundingClientRect() {
+      const inHeader =
+        (this.startContainer as Text).parentElement?.closest("header") != null;
+      return new DOMRect(0, inHeader ? 10 : 5000, 40, 20);
+    };
+
+    try {
+      const matches = await search("排行");
+      expect(matches.length).toBe(1);
+      expect(
+        (matches[0]?.range.startContainer as Text).parentElement?.closest(
+          "header",
+        ),
+      ).not.toBeNull();
+    } finally {
+      Range.prototype.getBoundingClientRect = original;
+    }
+  });
+
+  it("keeps a pinned header's own text that is not duplicated in the flow", async () => {
+    document.body.innerHTML =
+      '<header style="position:fixed;top:0"><a href="/hot">排行</a></header>' +
+      "<main><p>全站排行榜說明</p></main>";
+
+    expect(texts(await search("排行"))).toEqual(["排行", "排行"]);
+  });
+
+  it("keeps repeated identical blocks that are all in the page flow", async () => {
+    document.body.innerHTML = "<p>排行</p><p>排行</p>";
+
+    expect(texts(await search("排行"))).toEqual(["排行", "排行"]);
+  });
+
+  it("only pairs as many copies as there are in-flow occurrences", async () => {
+    document.body.innerHTML =
+      '<header style="position:fixed;top:0"><h2>排行</h2></header>' +
+      "<main><p>排行</p><p>排行</p></main>";
+
+    // One header copy pairs with one flow occurrence; the other flow
+    // occurrence is separate content and stays.
+    expect(texts(await search("排行"))).toEqual(["排行", "排行"]);
+  });
+
+  it("does not fold two occurrences inside the same block", async () => {
+    document.body.innerHTML =
+      '<header style="position:fixed;top:0"><p>排行排行</p></header>';
+
+    expect(texts(await search("排行"))).toEqual(["排行", "排行"]);
+  });
+});
