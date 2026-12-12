@@ -57,6 +57,16 @@ type FrameLayer = {
 const layers = new Map<Document, FrameLayer>();
 const styledShadowRoots = new WeakSet<ShadowRoot>();
 
+/** Rule text cached per settings object; navigation re-renders with the same one. */
+let rulesCache: { settings: UserSettings; rules: string } | null = null;
+
+function rulesFor(settings: UserSettings): string {
+  if (rulesCache === null || rulesCache.settings !== settings) {
+    rulesCache = { settings, rules: buildHighlightRules(settings) };
+  }
+  return rulesCache.rules;
+}
+
 function getHighlightApi(doc: Document): HighlightApi | null {
   // Only the frame's own realm counts: a Highlight registered in the top
   // window's registry would never paint inside the frame document.
@@ -253,7 +263,7 @@ export function renderFrameHighlights(
   frames: Map<Document, FrameHighlightState>,
   settings: UserSettings,
 ): void {
-  const rules = buildHighlightRules(settings);
+  const rules = rulesFor(settings);
 
   for (const [doc, state] of frames) {
     if (!doc.defaultView) {

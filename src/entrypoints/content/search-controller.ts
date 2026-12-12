@@ -106,37 +106,69 @@ function applyBehaviorSettings(settings: UserSettings): boolean {
 }
 
 /**
+ * Partition of the current matches into top-document and per-frame lists.
+ * Reused while `matches` is the same array: the highlighters detect "only the
+ * current index moved" by array identity and then update just the two affected
+ * ranges instead of rebuilding thousands of registry entries per navigation.
+ */
+let partition: {
+  matches: SearchMatch[];
+  topMatches: SearchMatch[];
+  frames: Map<Document, frameHighlight.FrameHighlightState>;
+} | null = null;
+
+/**
  * Paints the current matches. Ranges from same-origin frames belong to a
  * different document with its own `CSS.highlights` registry, so they go to
  * the frame layer instead of the top-document highlighter.
  */
 function renderHighlightViews(): void {
-  const topMatches: SearchMatch[] = [];
+  if (partition === null || partition.matches !== matches) {
+    const topMatches: SearchMatch[] = [];
+    const frames = new Map<Document, frameHighlight.FrameHighlightState>();
+
+    for (const match of matches) {
+      const doc = match.range.startContainer.ownerDocument ?? document;
+      if (doc === document) {
+        topMatches.push(match);
+        continue;
+      }
+      let state = frames.get(doc);
+      if (!state) {
+        state = { matches: [], currentIndex: -1 };
+        frames.set(doc, state);
+      }
+      state.matches.push(match);
+    }
+    partition = { matches, topMatches, frames };
+  }
+
+  // Locate the current match inside its own list without reallocating them.
   let topCurrentIndex = -1;
-  const frames = new Map<Document, frameHighlight.FrameHighlightState>();
-
-  matches.forEach((match, index) => {
-    const doc = match.range.startContainer.ownerDocument ?? document;
+  for (const state of partition.frames.values()) state.currentIndex = -1;
+  const current =
+    currentIndex >= 0 ? matches[currentIndex] : undefined;
+  if (current !== undefined) {
+    const doc = current.range.startContainer.ownerDocument ?? document;
     if (doc === document) {
-      if (index === currentIndex) topCurrentIndex = topMatches.length;
-      topMatches.push(match);
-      return;
+      topCurrentIndex = partition.topMatches.indexOf(current);
+    } else {
+      const state = partition.frames.get(doc);
+      if (state) state.currentIndex = state.matches.indexOf(current);
     }
-    let state = frames.get(doc);
-    if (!state) {
-      state = { matches: [], currentIndex: -1 };
-      frames.set(doc, state);
-    }
-    if (index === currentIndex) state.currentIndex = state.matches.length;
-    state.matches.push(match);
-  });
+  }
 
-  highlight.renderHighlights(highlightContainer, topMatches, topCurrentIndex);
-  frameHighlight.renderFrameHighlights(frames, currentSettings);
+  highlight.renderHighlights(
+    highlightContainer,
+    partition.topMatches,
+    topCurrentIndex,
+  );
+  frameHighlight.renderFrameHighlights(partition.frames, currentSettings);
 }
 
 /** Clears top-document and frame highlights and resets the match state. */
 function clearHighlightViews(): void {
+  partition = null;
   highlight.clearAllHighlights(highlightContainer, () => {
     matches = [];
     currentIndex = -1;

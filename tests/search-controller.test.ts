@@ -29,6 +29,7 @@ vi.mock("../src/entrypoints/content/dom-search", () => ({
 
 vi.mock("../src/entrypoints/content/highlighting", () => ({
   initHighlightContainer: () => document.createElement("div"),
+  buildHighlightRules: () => "",
   mountHighlightContainer: vi.fn(),
   applyHighlightSettings: vi.fn(),
   renderHighlights: mocks.renderHighlights,
@@ -71,6 +72,7 @@ import {
   clearSearch,
   ensureSearchController,
   getSearchState,
+  navigateMatches,
 } from "../src/entrypoints/content/search-controller";
 
 describe("search cancellation", () => {
@@ -98,6 +100,42 @@ describe("search cancellation", () => {
       frameCount: 0,
     });
     expect(mocks.renderHighlights).not.toHaveBeenCalled();
+  });
+});
+
+describe("incremental highlight rendering", () => {
+  beforeEach(async () => {
+    await ensureSearchController();
+    clearSearch();
+    mocks.renderHighlights.mockClear();
+    mocks.beginSearch();
+  });
+
+  it("reuses the match array when only the current index changes", async () => {
+    const fakeMatch = () => ({
+      range: {
+        startContainer: { ownerDocument: document },
+      } as unknown as Range,
+      term: 0,
+      snippet: "",
+      highlights: [],
+    });
+
+    const search = applySearchKeyword("兔");
+    mocks.resolveSearch([fakeMatch(), fakeMatch()]);
+    await search;
+
+    navigateMatches(1);
+
+    const calls = mocks.renderHighlights.mock.calls;
+    expect(calls.length).toBeGreaterThanOrEqual(2);
+    const first = calls[0] as unknown[];
+    const last = calls[calls.length - 1] as unknown[];
+    // Array identity is what lets the highlighter move just the current range
+    // instead of rebuilding the whole registry on every navigation.
+    expect(last[1]).toBe(first[1]);
+    expect(first[2]).toBe(0);
+    expect(last[2]).toBe(1);
   });
 });
 
