@@ -16,6 +16,18 @@
         </div>
       </header>
 
+      <section class="android-guide" id="android-guide" aria-labelledby="android-guide-title" hidden>
+        <h2 id="android-guide-title">在 Firefox Android 上使用</h2>
+        <ol>
+          <li>點 Firefox 的選單（⋮），再打開「擴充功能」。</li>
+          <li>點「繁簡易搜」，搜尋面板就會打開；輸入關鍵字，結果就會標在頁面上。</li>
+          <li>用面板的 ↑ ↓ 切換結果。</li>
+        </ol>
+        <p class="android-note">
+          手機版沒有側邊欄、快捷鍵與右鍵選單，這些功能只出現在桌面版。
+        </p>
+      </section>
+
       <section class="steps" id="steps">
         <article class="step" data-step="0">
           <header class="step-head">
@@ -136,12 +148,18 @@
         </div>
         <div class="feature-grid">
           <article class="feature-card">
-            <h3>自訂顏色與快捷鍵</h3>
-            <p>顏色、快捷鍵、狀態列，都可以調整。</p>
+            <h3>
+              <span class="desktop-only">自訂顏色與快捷鍵</span>
+              <span class="android-only">自訂顏色</span>
+            </h3>
+            <p>
+              <span class="desktop-only">顏色、快捷鍵、狀態列，都可以調整。</span>
+              <span class="android-only">顏色、狀態列，都可以調整。</span>
+            </p>
             <div class="mini-colors">
               <span class="swatch yellow"></span><span class="swatch green"></span><span class="swatch blue"></span>
             </div>
-            <p class="mini-shortcut">
+            <p class="mini-shortcut desktop-only">
               <span>快捷鍵</span>
               <span class="mini-shortcut-keys" data-shortcut-value>讀取中…</span>
             </p>
@@ -168,7 +186,7 @@
             </div>
           </article>
 
-          <article class="feature-card">
+          <article class="feature-card desktop-only">
             <h3>側邊欄完整列表</h3>
             <p>所有結果與上下文都在側邊欄，點一下就能跳過去。</p>
             <div class="mini-demo">
@@ -178,8 +196,9 @@
 
           <article class="feature-card">
             <h3>整頁繁簡轉換</h3>
-            <p>右鍵選單或搜尋視窗，一鍵轉換整頁文字。</p>
-            <div class="mini-demo">
+            <p class="desktop-only">右鍵選單或搜尋視窗，一鍵轉換整頁文字。</p>
+            <p class="android-only-block">在搜尋面板按「網頁轉繁體」或「网页转简体」，一鍵轉換整頁文字。</p>
+            <div class="mini-demo desktop-only">
               <div class="ctx-mock">
                 <div class="ctx-menu">
                   <div class="ctx-item is-muted">上一頁</div>
@@ -209,10 +228,16 @@
                 </div>
               </div>
             </div>
+            <div class="mini-demo android-only-block">
+              <div class="android-convert">
+                <span>網頁轉繁體</span>
+                <span>网页转简体</span>
+              </div>
+            </div>
             <p class="feature-note">一般網頁才有效，本頁不生效。</p>
           </article>
 
-          <article class="feature-card">
+          <article class="feature-card desktop-only">
             <h3>選取文字右鍵搜尋</h3>
             <p>選取文字、按右鍵，就能搜尋它的繁簡與異體。</p>
             <div class="mini-demo">

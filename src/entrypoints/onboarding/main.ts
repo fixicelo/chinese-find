@@ -8,6 +8,17 @@ import { openOptionsWindow, shortcutKeyParts } from "../../shared/utils";
 import { mountPopupDemo } from "./demo-search";
 import { mountHistoryMock } from "./history-mock";
 import { mountSidebarMock } from "./sidebar-mock";
+import { isAndroidFirefox } from "./platform";
+
+// The steps and the feature cards that follow are desktop-only. On Firefox
+// Android the class swaps them for the two-tap instructions, and the hero
+// stops advertising a sidebar the phone does not have.
+if (isAndroidFirefox(navigator.userAgent)) {
+  document.documentElement.classList.add("is-android-firefox");
+  document.getElementById("android-guide")?.removeAttribute("hidden");
+  const tags = document.querySelector<HTMLElement>(".hero-tags");
+  if (tags) tags.textContent = "繁簡異體 · 多關鍵字 · 整頁轉換";
+}
 
 // ============================================================================
 // Cross-promotion link

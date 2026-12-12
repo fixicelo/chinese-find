@@ -112,6 +112,97 @@ h3 {
 
 /* Steps ------------------------------------------------------------------ */
 
+/* Firefox Android has no toolbar puzzle menu, no pinning, no sidebar and no
+   keyboard shortcuts. The desktop steps are replaced by a card that shows
+   only the taps a phone actually needs. `is-android-firefox` is set from the
+   user agent before the first paint of the guide's content. */
+.android-guide {
+  display: none;
+  margin-bottom: 22px;
+  padding: 28px;
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-card);
+}
+
+html.is-android-firefox .android-guide {
+  display: block;
+}
+
+html.is-android-firefox #steps,
+html.is-android-firefox .desktop-only {
+  display: none;
+}
+
+.android-only {
+  display: none;
+}
+
+html.is-android-firefox .android-only {
+  display: inline;
+}
+
+.android-only-block {
+  display: none;
+}
+
+html.is-android-firefox .android-only-block {
+  display: block;
+}
+
+/* The popup's two page-conversion buttons, without the desktop context menu
+   that the same card shows on a computer. */
+.android-convert {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.android-convert span {
+  display: block;
+  padding: 9px 8px;
+  border: 1px solid color-mix(in srgb, var(--brand) 45%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--brand) 12%, transparent);
+  color: var(--brand-ink);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.android-guide h2 {
+  margin: 0 0 14px;
+  font-size: 25px;
+  line-height: 1.3;
+}
+
+.android-guide ol {
+  margin: 0;
+  padding-left: 1.35em;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1.7;
+}
+
+.android-guide li {
+  margin-bottom: 8px;
+}
+
+.android-guide li::marker {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.android-note {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
 .steps {
   min-height: 0;
 }
@@ -1168,12 +1259,27 @@ a.address-text:hover {
     padding: 18px;
   }
 
+  .android-guide {
+    padding: 18px;
+  }
+
+  .android-guide h2 {
+    font-size: 20px;
+  }
+
+  .android-guide ol {
+    font-size: 16px;
+  }
+
   .step-head h2 {
     font-size: 20px;
   }
 
-  /* Stack the closing bar, and let the two buttons share a single row. */
+  /* Stack the closing bar, and let the two buttons share a single row. It
+     stops being sticky here: on a phone the bar covered the card being read. */
   .onboarding-footer {
+    position: static;
+    background: none;
     flex-direction: column;
     align-items: stretch;
     gap: 10px;

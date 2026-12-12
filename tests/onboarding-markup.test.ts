@@ -43,6 +43,37 @@ describe.each(ENTRYPOINT_HTML)("%s", (path) => {
   });
 });
 
+describe("the guide's Android branch", () => {
+  const html = readFileSync(
+    resolve(process.cwd(), "src/entrypoints/onboarding/index.html"),
+    "utf8",
+  );
+  const document = parse(html);
+
+  it("ships a phone-only section, hidden until the platform check runs", () => {
+    const guide = document.getElementById("android-guide");
+    expect(guide).not.toBeNull();
+    expect(guide?.hasAttribute("hidden")).toBe(true);
+    expect(guide?.getAttribute("aria-labelledby")).toBe("android-guide-title");
+    expect(guide?.querySelectorAll("ol li").length).toBe(3);
+  });
+
+  it("marks the cards that need a desktop browser", () => {
+    const desktopOnly = document.querySelectorAll(".feature-card.desktop-only");
+    expect(desktopOnly.length).toBeGreaterThanOrEqual(2);
+    expect(
+      document.querySelector(".mini-shortcut.desktop-only"),
+    ).not.toBeNull();
+  });
+
+  it("shows page conversion through the popup instead of a right-click menu", () => {
+    expect(document.querySelector(".android-convert")).not.toBeNull();
+    expect(
+      document.querySelectorAll(".android-only-block").length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("the guide's cross-promotion row", () => {
   const html = readFileSync(
     resolve(process.cwd(), "src/entrypoints/onboarding/index.html"),
