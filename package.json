@@ -2,7 +2,7 @@
   "name": "chinese-find",
   "description": "繁簡易搜：輸入關鍵字，即可找到頁面上所有對應的繁體/簡體/異體字結果。",
   "private": true,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "type": "module",
   "scripts": {
     "dev": "wxt",
