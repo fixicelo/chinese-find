@@ -146,6 +146,87 @@ body {
   color: var(--fg-default);
 }
 
+/* Android has no sidebar: the matching sentences are painted in the popup so
+   a search does not look empty. It sits below the controls, so on a phone the
+   buttons keep their place and the list is the part that scrolls. */
+.popup-results-preview {
+  margin-top: 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-input) 70%, transparent);
+  overflow: hidden;
+}
+
+.popup-results-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.popup-results-list > li {
+  /* The popup can hold thousands of matches; skip the off-screen rows. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 34px;
+}
+
+.popup-results-list .result-item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 7px 8px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--fg-default);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: left;
+  cursor: pointer;
+}
+
+.popup-results-list .result-item + .result-item {
+  margin-top: 2px;
+}
+
+.popup-results-list .result-item:hover {
+  background: color-mix(in srgb, var(--brand-color) 10%, transparent);
+}
+
+.popup-results-list .result-item:active {
+  background: color-mix(in srgb, var(--brand-color) 16%, transparent);
+}
+
+.popup-results-list .result-item.current {
+  border-color: color-mix(in srgb, var(--brand-color) 45%, transparent);
+  background: color-mix(in srgb, var(--brand-color) 12%, transparent);
+}
+
+.popup-results-list .result-item:focus-visible {
+  outline: 2px solid var(--brand-color);
+  outline-offset: -2px;
+}
+
+.popup-results-list .result-term {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  vertical-align: 1px;
+  background: var(--brand-color);
+}
+
+.popup-results-list mark {
+  border-radius: 3px;
+  padding: 0 1px;
+  color: inherit;
+}
+
 .actions-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;

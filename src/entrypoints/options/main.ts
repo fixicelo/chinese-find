@@ -114,7 +114,7 @@ if (app) {
                     <label for="keep-highlights">關閉視窗後保留高亮</label>
                     <label class="switch"><input type="checkbox" id="keep-highlights" /><span class="slider"></span></label>
                   </div>
-                  <p class="field-desc">視窗關閉後高亮仍留在頁面上：Enter 跳下一個、Shift+Enter 上一個、Esc 清除。關閉則一關即清除。</p>
+                  <p class="field-desc" id="keep-highlights-desc">視窗關閉後高亮仍留在頁面上：Enter 跳下一個、Shift+Enter 上一個、Esc 清除。關閉則一關即清除。</p>
                 </div>
                 <div class="field-group">
                   <div class="toggle-control">
@@ -192,7 +192,7 @@ if (app) {
             </fieldset>
           </section>
 
-          <section class="options-card card-wide">
+          <section class="options-card card-wide" id="shortcut-card">
             <div class="card-head">
               <h2 class="card-title">快捷鍵</h2>
               <p class="card-intro">開啟搜尋視窗的按鍵組合。</p>
@@ -207,7 +207,7 @@ if (app) {
           <section class="options-card card-wide">
             <div class="card-head">
               <h2 class="card-title">新手導覽</h2>
-              <p class="card-intro">釘選圖示、試一次搜尋，第一次使用時的步驟都在導覽裡。</p>
+              <p class="card-intro" id="guide-intro">釘選圖示、試一次搜尋，第一次使用時的步驟都在導覽裡。</p>
             </div>
             <div class="card-action-row">
               <span class="field-desc">看過也可以再看一次。</span>
@@ -216,6 +216,27 @@ if (app) {
           </section>
     </div>
   `;
+}
+
+/**
+ * Firefox Android has no extension shortcut editor, so that card is noise
+ * there, and the desktop copy about Enter/Esc and pinning the toolbar icon
+ * does not describe anything a phone can do. The `is-android` class also lets
+ * the stylesheet make the same call.
+ */
+const isAndroid = /Android/i.test(navigator.userAgent);
+if (isAndroid) {
+  document.documentElement.classList.add("is-android");
+
+  const keepDesc = document.getElementById("keep-highlights-desc");
+  if (keepDesc) {
+    keepDesc.textContent =
+      "面板關閉後高亮仍留在頁面上；再開啟面板即可用 ↑ ↓ 切換結果。關閉則一關即清除。";
+  }
+  const guideIntro = document.getElementById("guide-intro");
+  if (guideIntro) {
+    guideIntro.textContent = "第一次使用時的步驟都在導覽裡，包括在面板中搜尋。";
+  }
 }
 
 // --- DOM Element Selection ---

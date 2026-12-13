@@ -30,6 +30,7 @@ import {
   DEFAULT_SETTINGS,
   type UserSettings,
 } from "../../shared/settings-logic";
+import { scheduleTask } from "../../shared/task";
 import type { SearchMatch } from "./dom-search";
 
 /**
@@ -529,9 +530,10 @@ function scheduleRender(container: HTMLElement): void {
   };
 
   // A hidden tab (the extension panel is open on Android) does not run
-  // animation frames. Paint on a timer instead so the highlights exist before
+  // animation frames. Paint on a task instead so the highlights exist before
   // the page is shown again, rather than only after the user navigates back.
-  if (document.hidden) window.setTimeout(paint, 0);
+  // A timer here would be clamped to about a second in a background tab.
+  if (document.hidden) scheduleTask(paint);
   else requestAnimationFrame(paint);
 }
 

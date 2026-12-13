@@ -697,6 +697,19 @@ async function main() {
         rules.includes("::highlight(chinese-find-match) { background-color: rgb(0, 255, 0); color: rgb(0, 0, 0); }"),
         "the contrasting text colour is missing",
       );
+      // Later checks (and their screenshots) should see the shipped palette,
+      // not this test's neon green. Keep this in sync with
+      // DEFAULT_MATCH_COLORS / DEFAULT_CURRENT_COLOR in settings-logic.ts.
+      await writeSettings({
+        matchHighlights: [
+          { hex: "#ffff00", alpha: 1 },
+          { hex: "#50be6e", alpha: 1 },
+          { hex: "#5aa0ff", alpha: 1 },
+          { hex: "#ff78be", alpha: 1 },
+          { hex: "#b482ff", alpha: 1 },
+        ],
+        currentHighlight: { hex: "#ff9632", alpha: 1 },
+      });
       return "custom match + current colours, each with a contrasting ink";
     });
 
@@ -1026,86 +1039,256 @@ async function main() {
       return `no overflow at 360px, query ${Math.round(layout.fieldWidth)}px, sidebar hidden`;
     });
 
-    await check("the results tab lists a page's matches and jumps back", async () => {
-      // Firefox Android has no sidebar, so the popup opens this page in a tab
-      // with the target tab pinned in the URL. Tapping a row should land on
-      // the page that was searched. The original article tab has been closed
-      // by the search checks above, so open a fresh one.
-      const fresh = await openArticle();
-      const pageTabId = fresh.tabId;
-      const resultsUrl = url(
-        `sidepanel.html?tabId=${pageTabId}&query=${encodeURIComponent("線")}`,
-      );
+    await check("the settings page fits a phone", async () => {
+      // Firefox Android opens options.html in a tab. Before the phone layout
+      // the colour row alone was wider than the card, so the page scrolled
+      // sideways and the "100%" labels were clipped.
       const before = new Set(
         (await targetList())
-          .filter((item) => item.url.includes("sidepanel.html"))
+          .filter((item) => item.url.includes("options.html"))
           .map((item) => item.id),
       );
-      const resultsTabId = await worker.evaluate(
-        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(resultsUrl)}, active: true })).id)()`,
+      const id = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("options.html"))}, active: true })).id)()`,
         true,
       );
       const target = await waitFor(async () =>
         (await targetList()).find(
           (item) =>
             item.type === "page" &&
-            item.url.includes("sidepanel.html") &&
+            item.url.includes("options.html") &&
             !before.has(item.id),
         ),
       );
-      assert(target, "no results tab appeared");
-
+      assert(target, "no settings target appeared");
       const view = await attach(target.webSocketDebuggerUrl);
       await view.send("Page.enable");
       await view.send("Runtime.enable");
-      // Match the surface this page is for: a phone tab, not a desktop one.
+      await view.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 5,
+      });
+      await view.send("Emulation.setUserAgentOverride", {
+        userAgent:
+          "Mozilla/5.0 (Android 14; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0",
+        platform: "Linux armv8l",
+      });
+
+      const probe = async (width) => {
+        await view.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 760,
+          deviceScaleFactor: 2,
+          mobile: true,
+        });
+        await view.send("Page.reload", { ignoreCache: true });
+        await waitFor(() =>
+          view.evaluate(`document.querySelector(".options-card") !== null`),
+        );
+        return JSON.parse(
+          await view.evaluate(
+            `JSON.stringify((() => {
+               const card = document.querySelector(".options-card").getBoundingClientRect();
+               const alpha = document.querySelector(".color-alpha-value").getBoundingClientRect();
+               const reset = document.getElementById("reset-all").getBoundingClientRect();
+               const subtitle = document.querySelector(".app-subtitle");
+               return {
+                 overflow:
+                   document.documentElement.scrollWidth -
+                   document.documentElement.clientWidth,
+                 alphaInsideCard: alpha.right <= card.right - 1,
+                 resetHeight: reset.height,
+                 subtitle: getComputedStyle(subtitle).display,
+                 shortcut: getComputedStyle(document.getElementById("shortcut-card")).display,
+               };
+             })())`,
+          ),
+        );
+      };
+
+      const phone = await probe(360);
+      const narrow = await probe(320);
+      view.socket.close();
+      await closeTab(id);
+
+      equal(phone.overflow, 0, "horizontal overflow at 360px");
+      equal(narrow.overflow, 0, "horizontal overflow at 320px");
+      assert(phone.alphaInsideCard, "the opacity label is clipped at 360px");
+      assert(narrow.alphaInsideCard, "the opacity label is clipped at 320px");
+      assert(
+        narrow.resetHeight < 48,
+        `the reset button wrapped onto ${narrow.resetHeight}px`,
+      );
+      equal(phone.subtitle, "none", "header breadcrumb on a phone");
+      equal(phone.shortcut, "none", "desktop shortcut card on Android");
+
+      return "no overflow at 360/320px, palette rows inside the card, shortcut card hidden";
+    });
+
+    await check("the phone popup shows the whole result list in place", async () => {
+      // The popup is the only results surface on Android. It must show the
+      // sentences itself, with no "see all" tab: tapping a row returns to the
+      // page, and the tap must not create another tab.
+      const fresh = await openArticle();
+      const before = new Set(
+        (await targetList())
+          .filter((item) => item.url.includes("popup.html"))
+          .map((item) => item.id),
+      );
+      const popupId = await worker.evaluate(
+        `(async () => (await chrome.tabs.create({ url: ${JSON.stringify(url("popup.html"))}, active: false })).id)()`,
+        true,
+      );
+      const target = await waitFor(async () =>
+        (await targetList()).find(
+          (item) =>
+            item.type === "page" &&
+            item.url.includes("popup.html") &&
+            !before.has(item.id),
+        ),
+      );
+      assert(target, "no popup target appeared");
+      const view = await attach(target.webSocketDebuggerUrl);
+      await view.send("Page.enable");
+      await view.send("Runtime.enable");
       await view.send("Emulation.setDeviceMetricsOverride", {
         width: 360,
         height: 760,
         deviceScaleFactor: 2,
-        mobile: false,
+        mobile: true,
       });
       await view.send("Emulation.setTouchEmulationEnabled", {
         enabled: true,
         maxTouchPoints: 5,
       });
+      await view.send("Emulation.setUserAgentOverride", {
+        userAgent:
+          "Mozilla/5.0 (Android 14; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0",
+        platform: "Linux armv8l",
+      });
+      // The popup tab is still in the background, so its active-tab query
+      // finds the article, exactly like the real panel.
       await view.send("Page.reload", { ignoreCache: true });
-      await waitFor(() =>
-        view.evaluate(
-          `document.querySelectorAll(".result-list button[data-index]").length > 0`,
-        ),
+      // Let the popup's own tabs.query/connect finish while it is still in
+      // the background; activating it earlier would make the query answer
+      // with the popup tab itself.
+      await sleep(1200);
+      const activeId = await view.evaluate(
+        `(async () => {
+           const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+           return tab?.id ?? null;
+         })()`,
       );
-      const rows = await view.evaluate(
-        `document.querySelectorAll(".result-list button[data-index]").length`,
+      assert(
+        activeId === fresh.tabId,
+        `the popup attached to tab ${activeId}, not ${fresh.tabId}`,
       );
-      assert(rows > 0, "the results tab has no rows");
-      equal(
+      // Bring it forward: the article is now hidden behind the panel.
+      await worker.evaluate(`chrome.tabs.update(${popupId}, { active: true })`, true);
+      await sleep(400);
+
+      await view.evaluate(
+        `(() => {
+           const input = document.getElementById("popup-query");
+           input.value = "線";
+           input.dispatchEvent(new Event("input", { bubbles: true }));
+           return true;
+         })()`,
+      );
+      const rows = await waitFor(async () => {
+        const count = await view.evaluate(
+          `document.querySelectorAll("#popup-results-list .result-item").length`,
+        );
+        return count > 0 ? count : null;
+      });
+      assert(rows, "the phone popup showed no result sentences");
+      const state = JSON.parse(
         await view.evaluate(
-          `document.documentElement.scrollWidth - document.documentElement.clientWidth`,
+          `JSON.stringify({
+             counter: document.getElementById("popup-counter").textContent,
+             rows: document.querySelectorAll("#popup-results-list .result-item").length,
+             marks: document.querySelectorAll("#popup-results-list mark").length,
+             previewHidden: document.getElementById("popup-results-preview").hidden,
+             button: document.getElementById("popup-results") !== null,
+             overflow:
+               document.documentElement.scrollWidth -
+               document.documentElement.clientWidth,
+           })`,
         ),
-        0,
-        "horizontal overflow in the results tab",
+      );
+      assert(/\d+\/\d+/.test(state.counter), `unexpected counter ${state.counter}`);
+      const total = Number(state.counter.split("/")[1]);
+      equal(state.rows, total, "the popup did not show every sentence");
+      equal(state.previewHidden, false, "the result preview stayed hidden");
+      equal(state.button, false, "the popup still has a see-all button");
+      assert(state.marks > 0, "the preview has no highlighted matches");
+      equal(state.overflow, 0, "horizontal overflow in the phone popup");
+
+      // The sentence list belongs below every control: on a small screen the
+      // buttons and the hint keep their place, and only the list scrolls.
+      const order = JSON.parse(
+        await view.evaluate(
+          `JSON.stringify((() => {
+             const ids = ["popup-convert-trad", "popup-convert-simp", "popup-hint", "popup-results-preview"];
+             return {
+               tops: Object.fromEntries(ids.map((id) => [id, document.getElementById(id)?.getBoundingClientRect().top ?? null])),
+               missing: ids.filter((id) => !document.getElementById(id)),
+             };
+           })())`,
+        ),
+      );
+      equal(order.missing.length, 0, `missing controls: ${order.missing.join(", ")}`);
+      assert(
+        order.tops["popup-results-preview"] > order.tops["popup-convert-trad"] &&
+          order.tops["popup-results-preview"] > order.tops["popup-convert-simp"] &&
+          order.tops["popup-results-preview"] > order.tops["popup-hint"],
+        `the preview is not below the controls: ${JSON.stringify(order)}`,
       );
 
-      // The click activates the article tab; return before the switch so the
-      // CDP response is not stuck behind a backgrounded page.
-      await view.evaluate(
-        `setTimeout(() => document.querySelector(".result-list button[data-index]")?.click(), 0); true`,
+      for (const width of [320, 300]) {
+        await view.send("Emulation.setDeviceMetricsOverride", {
+          width,
+          height: 700,
+          deviceScaleFactor: 2,
+          mobile: true,
+        });
+        await sleep(100);
+        const overflow = await view.evaluate(
+          `document.documentElement.scrollWidth - document.documentElement.clientWidth`,
+        );
+        equal(overflow, 0, `horizontal overflow in the phone popup at ${width}px`);
+      }
+
+      const tabsBeforeClick = await worker.evaluate(
+        `(async () => (await chrome.tabs.query({})).map((tab) => tab.id))()`,
+        true,
       );
-      const active = await waitFor(async () => {
-        const activeId = await worker.evaluate(
+      await view.evaluate(
+        `(() => {
+           document.querySelector("#popup-results-list .result-item").click();
+           return true;
+         })()`,
+      );
+      const activeAfterClick = await waitFor(async () => {
+        const activeTab = await worker.evaluate(
           `(async () => (await chrome.tabs.query({ active: true, currentWindow: true }))[0]?.id ?? null)()`,
           true,
         );
-        return activeId === pageTabId ? activeId : null;
+        return activeTab === fresh.tabId ? activeTab : null;
       });
-      assert(active, "clicking a result did not activate the page tab");
+      assert(activeAfterClick, "tapping a sentence did not return to the page");
+      const tabsAfterClick = await worker.evaluate(
+        `(async () => (await chrome.tabs.query({})).map((tab) => tab.id))()`,
+        true,
+      );
+      const opened = tabsAfterClick.filter((id) => !tabsBeforeClick.includes(id));
+      equal(opened.length, 0, "tapping a sentence opened a tab");
 
       view.socket.close();
-      await closeTab(resultsTabId);
+      await closeTab(popupId).catch(() => {});
       fresh.page.socket.close();
-      await closeTab(pageTabId);
-      return `${rows} rows; jumping switched to the page`;
+      await closeTab(fresh.tabId);
+      return `${total} rows in the popup; no extra tab`;
     });
 
     await check("the guide adapts to Firefox Android", async () => {

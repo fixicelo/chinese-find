@@ -663,4 +663,30 @@ describe("hidden documents", () => {
       restoreDocument();
     }
   });
+
+  it("finishes while the page is hidden and timers are throttled", async () => {
+    // Firefox Android clamps setTimeout to about one second in a background
+    // tab, and the extension panel makes the page hidden. A search that
+    // yielded through a timer crawled and the popup timed out. Make every
+    // timer a no-op: only a non-timer task source can carry the search on.
+    document.body.innerHTML = Array.from(
+      { length: 400 },
+      (_, i) => `<p>第 ${i} 段：線</p>`,
+    ).join("");
+    hideDocument();
+
+    let clock = 0;
+    const nowSpy = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => (clock += 200));
+    const originalSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (() => 0) as unknown as typeof setTimeout;
+    try {
+      expect(texts(await search("線"))).toHaveLength(400);
+    } finally {
+      globalThis.setTimeout = originalSetTimeout;
+      nowSpy.mockRestore();
+      restoreDocument();
+    }
+  }, 5000);
 });

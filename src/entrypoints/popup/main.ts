@@ -15,7 +15,8 @@ import "../../shared/ui/search-bar.css";
 import "../../shared/ui/recent-searches.css";
 import "./style.css";
 import { watchSearchBarLayout } from "../../shared/ui/search-bar-layout";
-import { resultsTabUrl } from "../../shared/results-tab";
+import { createResultItem } from "../sidepanel/result-item";
+import type { SearchResultsPayload } from "../../types/messaging";
 import { describeUnsupportedPage } from "./page-support";
 
 watchSearchBarLayout();
@@ -32,6 +33,8 @@ let port: ReturnType<typeof browser.tabs.connect> | null = null;
 
 let searchInput: SearchInputController | null = null;
 let lastSearchCount = 0;
+/** The match the page is currently on; -1 when there is no current match. */
+let lastSearchIndex = -1;
 /** True when the content script stopped at a result cap before the page end. */
 let lastSearchCapped = false;
 /** True when the query had more terms than the search limit. */
@@ -40,8 +43,6 @@ let lastTermLimitHit = false;
 let lastFrameCount = 0;
 let historyTimer: number | undefined;
 let historyCandidate = "";
-/** The page tab the result list will search; Android opens it in a new tab. */
-let pageTabId: number | undefined;
 
 // ============================================================================
 // DOM references
@@ -53,6 +54,26 @@ const clearButton = document.getElementById("popup-clear");
 const hint = document.querySelector<HTMLElement>(".popup-hint");
 const undoConversionButton = document.getElementById("popup-convert-undo");
 const sidebarButton = document.getElementById("popup-sidebar");
+const resultsPreview = document.getElementById("popup-results-preview");
+const resultsList = document.getElementById("popup-results-list");
+
+/**
+ * Android has no other results surface, so the popup shows the whole list
+ * instead of a first screenful behind a "see all" tab. 5000 is the content
+ * script's match cap (MAX_MATCHES); the scroll container keeps it usable.
+ */
+const RESULTS_PREVIEW_LIMIT = 5000;
+/** The keyword and count the preview rows already belong to. */
+let previewKeyword = "";
+let previewCount = -1;
+
+/**
+ * Closing a popup tears its port down, which can drop a `navigate-to` that was
+ * posted in the same task. Wait for the content script's reply (the match has
+ * scrolled) and fall back to a timer if the port goes away first.
+ */
+let closeAfterPreviewNavigate = false;
+let previewCloseTimer: number | undefined;
 
 /**
  * Touch devices have no Enter/Shift+Enter/Esc, so the hint below has to name
@@ -85,11 +106,10 @@ function sidebarApi(): "sidePanel" | "sidebarAction" | null {
   return null;
 }
 
-// Do not offer a button that can only answer "not supported". On Android
-// the same control opens the results page in a tab, once a page tab is known.
+// Do not offer a button that can only answer "not supported". Android has no
+// sidebar at all; its popup shows the sentence list directly instead.
 if (sidebarButton !== null) {
-  if (isAndroid) sidebarButton.hidden = true;
-  else if (sidebarApi() === null) sidebarButton.hidden = true;
+  if (isAndroid || sidebarApi() === null) sidebarButton.hidden = true;
 }
 
 /**
@@ -190,27 +210,85 @@ document
   .getElementById("popup-options")
   ?.addEventListener("click", openOptionsWindow);
 
-function openResultsTab(): void {
-  if (pageTabId === undefined) return;
-
-  const url = resultsTabUrl({
-    baseUrl: browser.runtime.getURL(
-      "/sidepanel.html" as Parameters<typeof browser.runtime.getURL>[0],
-    ),
-    tabId: pageTabId,
-    query: input?.value.trim() || lastSearchedKeyword,
-  });
-  void browser.tabs.create({ url, active: true }).catch((error) => {
-    console.error("[ChineseFind] Failed to open the result list", error);
+/**
+ * Android only: the popup is the whole UI on a phone, so waiting for a tap
+ * before showing any sentence made it look like the search had found nothing.
+ * Fetch the whole list over the same port the side panel uses; the popup's
+ * list is the only results surface on Android.
+ */
+function requestResultsPreview(): void {
+  if (!isAndroid || lastSearchCount <= 0) return;
+  // Moving between matches only changes which row is current; asking the
+  // content script for all 5000 sentences again on every arrow press would
+  // make the popup feel slow on a phone.
+  if (previewKeyword === lastSearchedKeyword && previewCount === lastSearchCount) {
+    return;
+  }
+  previewKeyword = lastSearchedKeyword;
+  previewCount = lastSearchCount;
+  sendToContentScript({
+    type: "get-results",
+    offset: 0,
+    limit: RESULTS_PREVIEW_LIMIT,
   });
 }
 
-sidebarButton?.addEventListener("click", async () => {
-  if (isAndroid) {
-    openResultsTab();
+function hideResultsPreview(): void {
+  resultsPreview?.setAttribute("hidden", "");
+  resultsList?.replaceChildren();
+  previewKeyword = "";
+  previewCount = -1;
+}
+
+function updatePreviewCurrent(index: number): void {
+  if (resultsList === null) return;
+  for (const button of resultsList.querySelectorAll<HTMLButtonElement>(
+    ".result-item",
+  )) {
+    const isCurrent = Number(button.dataset.index) === index;
+    button.classList.toggle("current", isCurrent);
+    if (isCurrent) button.setAttribute("aria-current", "true");
+    else button.removeAttribute("aria-current");
+  }
+  resultsList
+    .querySelector<HTMLElement>(".result-item.current")
+    ?.scrollIntoView({ block: "nearest" });
+}
+
+function renderResultsPreview(payload: SearchResultsPayload): void {
+  if (!isAndroid || resultsPreview === null || resultsList === null) return;
+
+  // A tab can still be running a content script from before the extension
+  // updated, and that build answers `get-results` without `items`.
+  const items = Array.isArray(payload.items) ? payload.items : [];
+
+  // A batch can land after the keyword has moved on; showing it would put
+  // another search's sentences under the current count.
+  if (payload.keyword !== lastSearchedKeyword || items.length === 0) {
+    hideResultsPreview();
     return;
   }
 
+  const rows = items.map((item) =>
+    createResultItem({
+      item,
+      isCurrent: item.index ===
+        (lastSearchIndex >= 0 ? lastSearchIndex : payload.index),
+      onSelect: (index) => {
+        closeAfterPreviewNavigate = true;
+        sendToContentScript({ type: "navigate-to", index });
+        previewCloseTimer = window.setTimeout(() => {
+          previewCloseTimer = undefined;
+          if (closeAfterPreviewNavigate) window.close();
+        }, 300);
+      },
+    }),
+  );
+  resultsList.replaceChildren(...rows);
+  resultsPreview.removeAttribute("hidden");
+}
+
+sidebarButton?.addEventListener("click", async () => {
   const support = sidebarApi();
   const apis = browser as unknown as SidebarApis;
 
@@ -264,6 +342,11 @@ function handleSearch(addToHistory: boolean): void {
 
   if (keyword) {
     lastSearchedKeyword = keyword;
+    // The previous count and sentences belong to the previous keyword; the
+    // list only comes back once this search has something to show.
+    lastSearchCount = 0;
+    lastSearchIndex = -1;
+    hideResultsPreview();
     showSearchingHint();
     sendToContentScript({ type: "search", query: keyword });
     if (addToHistory) {
@@ -293,11 +376,19 @@ function showSearchingHint(): void {
   if (!hint) return;
   hint.textContent = "搜尋中…";
   clearSearchFeedback();
+  // A large page on a phone can legitimately take a few seconds. Do not call
+  // that a timeout and tell the user to try again: the search is still
+  // running, and restarting it only makes the wait longer.
   searchFeedbackTimer = window.setTimeout(() => {
     searchFeedbackTimer = undefined;
-    if (lastSearchedKeyword.length > 0) {
-      hint.textContent = "搜尋逾時，可再試一次";
-    }
+    if (lastSearchedKeyword.length === 0) return;
+    hint.textContent = "搜尋中…（頁面較大，請稍候）";
+    searchFeedbackTimer = window.setTimeout(() => {
+      searchFeedbackTimer = undefined;
+      if (lastSearchedKeyword.length > 0) {
+        hint.textContent = "搜尋仍未完成，可關閉面板返回頁面再試";
+      }
+    }, 12000);
   }, 8000);
 }
 
@@ -333,6 +424,13 @@ function updateCounter(count: number, index: number): void {
     hideCounter();
     return;
   }
+  lastSearchIndex = count > 0 ? index : -1;
+  if (count <= 0) {
+    hideResultsPreview();
+  } else {
+    requestResultsPreview();
+    updatePreviewCurrent(index);
+  }
   if (!counter) return;
   counter.textContent =
     count > 0
@@ -344,6 +442,9 @@ function updateCounter(count: number, index: number): void {
 
 function hideCounter(): void {
   clearSearchFeedback();
+  lastSearchCount = 0;
+  lastSearchIndex = -1;
+  hideResultsPreview();
   counter?.setAttribute("hidden", "");
   updateHint(-1);
 }
@@ -430,18 +531,6 @@ async function main(): Promise<void> {
       return;
     }
 
-    // Pages without a URL (or with a browser-internal one) cannot host a
-    // content script, so the result list would have nothing to search.
-    const listablePage =
-      !/^(about|view-source|moz-extension|chrome-extension):/i.test(
-        activeTabUrl,
-      );
-    if (isAndroid && listablePage && sidebarButton) {
-      pageTabId = tabId;
-      sidebarButton.hidden = false;
-      sidebarButton.title = "搜尋結果";
-      sidebarButton.setAttribute("aria-label", "開啟搜尋結果列表");
-    }
 
     let receivedContentMessage = false;
     port = browser.tabs.connect(tabId, { name: "chinese-find-popup" });
@@ -450,7 +539,18 @@ async function main(): Promise<void> {
       receivedContentMessage = true;
 
       if (msg.type === "search-result") {
-        updateCounter(msg.count, msg.index);
+        if (msg.reason === "navigate" && closeAfterPreviewNavigate) {
+          closeAfterPreviewNavigate = false;
+          if (previewCloseTimer !== undefined) {
+            clearTimeout(previewCloseTimer);
+            previewCloseTimer = undefined;
+          }
+          window.close();
+        } else {
+          updateCounter(msg.count, msg.index);
+        }
+      } else if (msg.type === "results") {
+        renderResultsPreview(msg as SearchResultsPayload);
       } else if (msg.type === "state") {
         // Push updates also arrive for searches started elsewhere (the
         // selection context menu, a re-search after page changes), so the

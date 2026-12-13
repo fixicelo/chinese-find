@@ -51,7 +51,14 @@
           <button type="button" id="popup-convert-undo" class="button secondary" hidden>復原轉換</button>
         </div>
 
-        <p class="popup-hint">空格分隔多詞 · <kbd>Enter</kbd> 搜尋</p>
+        <p id="popup-hint" class="popup-hint">空格分隔多詞 · <kbd>Enter</kbd> 搜尋</p>
+
+        <!-- Android has no sidebar: the matching sentences are shown right
+             here. The list sits below the controls so the buttons stay put on
+             a small screen; it is the part that scrolls. -->
+        <div id="popup-results-preview" class="popup-results-preview" hidden>
+          <ul id="popup-results-list" class="popup-results-list"></ul>
+        </div>
       </main>
     </div>
     <script type="module" src="./main.ts"></script>

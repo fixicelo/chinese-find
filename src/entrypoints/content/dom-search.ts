@@ -29,6 +29,7 @@ import {
   searchNormalization,
 } from "../../shared/converter-logic";
 import type { SnippetHighlight } from "../../types/messaging";
+import { yieldToEventLoop } from "../../shared/task";
 import { getShadowRootOf } from "./shadow-dom";
 
 /**
@@ -289,7 +290,7 @@ async function walkRoot(
     processed++;
     if (
       (processed & 255) === 0 &&
-      performance.now() - lastYield > YIELD_BUDGET_MS
+      performance.now() - lastYield > yieldBudget()
     ) {
       await yieldToEventLoop();
       lastYield = performance.now();
@@ -913,8 +914,13 @@ function snippetHighlightsFor(
 // Public API
 // ============================================================================
 
-const yieldToEventLoop = () =>
-  new Promise<void>((resolve) => setTimeout(resolve, 0));
+/**
+ * A hidden page has nothing to keep responsive, and background tabs clamp
+ * timers anyway, so a hidden search can take longer slices between yields.
+ */
+function yieldBudget(): number {
+  return document.hidden ? 100 : YIELD_BUDGET_MS;
+}
 
 /**
  * Performs a search on the page content for one or more terms.
@@ -979,7 +985,7 @@ export async function performSearch(
       break;
     }
 
-    if (performance.now() - lastYield > YIELD_BUDGET_MS) {
+    if (performance.now() - lastYield > yieldBudget()) {
       await yieldToEventLoop();
       if (isCancelled()) return dedupeDuplicateCopies(pending);
       lastYield = performance.now();
